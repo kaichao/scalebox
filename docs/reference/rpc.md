@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from `proto/*.proto` by `make docs-gen` (go-scalebox); DO NOT EDIT -->
-<!-- source: go-scalebox@762bb55 (2026-11-22) -->
+<!-- source: go-scalebox@bed8f75 (2026-11-29) -->
 
 
 # gRPC / Proto 参考
@@ -11,13 +11,13 @@
 
 | 文件 | package | 服务 | 消息 | 枚举 |
 |---|---|---|---|---|
-| `app.proto` | `scalebox` | 1 | 89 | 0 |
-| `control.proto` | `scalebox` | 1 | 12 | 3 |
+| `app.proto` | `scalebox` | 1 | 92 | 0 |
+| `control.proto` | `scalebox` | 1 | 11 | 1 |
 | `coordination.proto` | `scalebox` | 1 | 40 | 0 |
 | `dashboard.proto` | `scalebox` | 1 | 15 | 0 |
 | `data_view.proto` | `scalebox` | 1 | 20 | 0 |
 | `error_detail.proto` | `scalebox` | 0 | 1 | 0 |
-| `infra.proto` | `scalebox` | 1 | 48 | 0 |
+| `infra.proto` | `scalebox` | 1 | 52 | 0 |
 | `user.proto` | `scalebox` | 1 | 14 | 0 |
 
 ## app.proto
@@ -41,6 +41,7 @@
 | `SaveAppDagLayout` | `SaveAppDagLayoutRequest` | `google.protobuf.Empty` |  |
 | `ListModules` | `ListModulesRequest` | `ListModulesResponse` |  |
 | `GetModule` | `GetModuleRequest` | `GetModuleResponse` |  |
+| `UpdateModule` | `UpdateModuleRequest` | `google.protobuf.Empty` |  |
 | `ListTasks` | `ListTasksRequest` | `ListTasksResponse` |  |
 | `ListErrorTasks` | `ListErrorTasksRequest` | `ListErrorTasksResponse` |  |
 | `GetTask` | `GetTaskRequest` | `GetTaskResponse` |  |
@@ -48,6 +49,7 @@
 | `SetTaskHeader` | `SetTaskHeaderRequest` | `google.protobuf.Empty` |  |
 | `RemoveTaskHeader` | `RemoveTaskHeaderRequest` | `google.protobuf.Empty` |  |
 | `DeleteTask` | `DeleteTaskRequest` | `google.protobuf.Empty` |  |
+| `UpdateTask` | `UpdateTaskRequest` | `google.protobuf.Empty` |  |
 | `ListTaskExecs` | `ListTaskExecsRequest` | `ListTaskExecsResponse` |  |
 | `GetTaskExec` | `GetTaskExecRequest` | `TaskExecRecord` |  |
 | `RegisterRemoteAppLink` | `RegisterRemoteAppLinkRequest` | `RegisterRemoteAppLinkResponse` |  |
@@ -65,6 +67,7 @@
 | `AddVtaskSubtask` | `AddVtaskSubtaskRequest` | `AddVtaskSubtaskResponse` |  |
 | `GetVtask` | `GetVtaskRequest` | `GetVtaskResponse` |  |
 | `FailVtask` | `FailVtaskRequest` | `google.protobuf.Empty` |  |
+| `DeleteVtask` | `DeleteVtaskRequest` | `google.protobuf.Empty` |  |
 | `GetVtaskSharedBodyModuleStats` | `GetVtaskSharedBodyModuleStatsRequest` | `GetVtaskSharedBodyModuleStatsResponse` |  |
 | `ListVtaskSharedBodyTaskMatrix` | `ListVtaskSharedBodyTaskMatrixRequest` | `ListVtaskSharedBodyTaskMatrixResponse` |  |
 | `ListVtaskSharedBodyEntries` | `ListVtaskSharedBodyEntriesRequest` | `ListVtaskSharedBodyEntriesResponse` |  |
@@ -103,6 +106,8 @@
 | `ListTasksResponse.Item` | `status_code` | `string` | 11 |  |
 | `ListTasksResponse.Item` | `to_host` | `string` | 12 |  |
 | `ListTasksResponse.Item` | `vtask_id` | `int64` | 13 |  |
+| `ListTasksResponse.Item` | `started_at` | `google.protobuf.Timestamp` | 14 |  |
+| `ListTasksResponse.Item` | `failed_exec_count` | `int32` | 15 |  |
 | `ListErrorTasksRequest` | `app_id` | `int32` | 1 |  |
 | `ListErrorTasksRequest` | `module_id` | `int32` | 2 |  |
 | `ListErrorTasksRequest` | `kind` | `string` | 3 |  |
@@ -211,6 +216,7 @@
 | `ListAppsResponse.Item` | `user_id` | `int32` | 7 |  |
 | `ListAppsResponse.Item` | `created_at` | `google.protobuf.Timestamp` | 8 |  |
 | `ListAppsResponse.Item` | `ext` | `string` | 9 |  |
+| `ListAppsResponse.Item` | `is_cluster_admin` | `bool` | 10 |  |
 | `GetAppRequest` | `app_id` | `int32` | 1 |  |
 | `GetAppResponse` | `id` | `int32` | 1 |  |
 | `GetAppResponse` | `name` | `string` | 2 |  |
@@ -225,8 +231,8 @@
 | `GetAppResponse` | `type` | `string` | 12 |  |
 | `GetAppResponse` | `comment` | `string` | 13 |  |
 | `GetAppResponse` | `ext` | `string` | 14 |  |
-| `GetAppResponse` | `begin_time` | `google.protobuf.Timestamp` | 15 |  |
-| `GetAppResponse` | `end_time` | `google.protobuf.Timestamp` | 16 |  |
+| `GetAppResponse` | `started_at` | `google.protobuf.Timestamp` | 15 |  |
+| `GetAppResponse` | `finished_at` | `google.protobuf.Timestamp` | 16 |  |
 | `UpdateAppRequest` | `app_id` | `int32` | 1 |  |
 | `UpdateAppRequest` | `update_mask` | `google.protobuf.FieldMask` | 2 |  |
 | `UpdateAppRequest` | `name` | `string` | 3 |  |
@@ -282,6 +288,7 @@
 | `ListModulesResponse.Item` | `slot_count` | `int32` | 7 |  |
 | `ListModulesResponse.Item` | `is_main_router` | `bool` | 8 |  |
 | `ListModulesResponse.Item` | `cluster` | `string` | 9 |  |
+| `ListModulesResponse.Item` | `vtask_role` | `string` | 10 |  |
 | `GetModuleRequest` | `app_id` | `int32` | 1 |  |
 | `GetModuleRequest` | `module_name` | `string` | 2 |  |
 | `GetModuleRequest` | `slot_id` | `int32` | 3 |  |
@@ -294,6 +301,21 @@
 | `GetModuleResponse` | `is_main_router` | `bool` | 7 |  |
 | `GetModuleResponse` | `parameters` | `map<string, string>` | 8 |  |
 | `GetModuleResponse` | `arguments` | `map<string, string>` | 9 |  |
+| `GetModuleResponse` | `parameters_json` | `string` | 10 |  |
+| `GetModuleResponse` | `arguments_json` | `string` | 11 |  |
+| `GetModuleResponse` | `label` | `string` | 12 |  |
+| `GetModuleResponse` | `comment` | `string` | 13 |  |
+| `GetModuleResponse` | `command` | `string` | 14 |  |
+| `UpdateModuleRequest` | `app_id` | `int32` | 1 |  |
+| `UpdateModuleRequest` | `module_name` | `string` | 2 |  |
+| `UpdateModuleRequest` | `update_mask` | `google.protobuf.FieldMask` | 3 |  |
+| `UpdateModuleRequest` | `label` | `string` | 4 |  |
+| `UpdateModuleRequest` | `image` | `string` | 5 | t_module.base_image |
+| `UpdateModuleRequest` | `status` | `string` | 6 | INITIAL|RUNNING|ERROR|PAUSED|FINISHED|C0 |
+| `UpdateModuleRequest` | `parameters` | `string` | 7 | JSON object 文本，整体替换 |
+| `UpdateModuleRequest` | `arguments` | `string` | 8 | JSON object 文本，整体替换 |
+| `UpdateModuleRequest` | `comment` | `string` | 9 |  |
+| `UpdateModuleRequest` | `command` | `string` | 10 | 启动脚本模板，整体替换；下次 slot 启动生效 |
 | `RegisterRemoteAppLinkRequest` | `main_app_id` | `int32` | 1 |  |
 | `RegisterRemoteAppLinkRequest` | `new_app_id` | `int32` | 2 |  |
 | `RegisterRemoteAppLinkRequest` | `new_cluster` | `string` | 3 |  |
@@ -376,6 +398,7 @@
 | `GetVtaskResponse` | `created_at` | `google.protobuf.Timestamp` | 10 |  |
 | `GetVtaskResponse` | `status_code` | `string` | 11 | 根 task 原始 status_code（-1/-2/-3/0/1） |
 | `FailVtaskRequest` | `vtask_id` | `int64` | 1 |  |
+| `DeleteVtaskRequest` | `vtask_id` | `int64` | 1 |  |
 | `GetVtaskSharedBodyModuleStatsRequest` | `vtask_id` | `int64` | 1 |  |
 | `GetVtaskSharedBodyModuleStatsRequest` | `modules` | `string (repeated)` | 2 | 必选，首元素为基准模块 |
 | `GetVtaskSharedBodyModuleStatsResponse` | `vtask_id` | `int64` | 1 |  |
@@ -384,14 +407,14 @@
 | `GetVtaskSharedBodyModuleStatsResponse` | `finished_count` | `int64` | 4 | 全部指定模块 status_code=0 的 body 数 |
 | `GetVtaskSharedBodyModuleStatsResponse` | `input_bytes` | `int64` | 5 | 指定模块累加 |
 | `GetVtaskSharedBodyModuleStatsResponse` | `output_bytes` | `int64` | 6 | 指定模块累加 |
-| `GetVtaskSharedBodyModuleStatsResponse` | `begin_time` | `google.protobuf.Timestamp` | 7 | 指定模块 MIN(begin_time) |
-| `GetVtaskSharedBodyModuleStatsResponse` | `end_time` | `google.protobuf.Timestamp` | 8 | 指定模块 MAX(end_time) |
+| `GetVtaskSharedBodyModuleStatsResponse` | `started_at` | `google.protobuf.Timestamp` | 7 | 指定模块 MIN(started_at) |
+| `GetVtaskSharedBodyModuleStatsResponse` | `finished_at` | `google.protobuf.Timestamp` | 8 | 指定模块 MAX(finished_at) |
 | `VtaskSharedBodyTaskFields` | `task_id` | `int64` | 1 |  |
 | `VtaskSharedBodyTaskFields` | `status_code` | `string` | 2 | 与既有消息一致，用 string 承载整数状态码 |
 | `VtaskSharedBodyTaskFields` | `input_bytes` | `int64` | 3 |  |
 | `VtaskSharedBodyTaskFields` | `output_bytes` | `int64` | 4 |  |
-| `VtaskSharedBodyTaskFields` | `begin_time` | `google.protobuf.Timestamp` | 5 |  |
-| `VtaskSharedBodyTaskFields` | `end_time` | `google.protobuf.Timestamp` | 6 |  |
+| `VtaskSharedBodyTaskFields` | `started_at` | `google.protobuf.Timestamp` | 5 |  |
+| `VtaskSharedBodyTaskFields` | `finished_at` | `google.protobuf.Timestamp` | 6 |  |
 | `VtaskSharedBodyTaskFields` | `headers` | `map<string, string>` | 7 | 仅填充请求的 header 名 |
 | `ListVtaskSharedBodyTaskMatrixRequest` | `vtask_id` | `int64` | 1 |  |
 | `ListVtaskSharedBodyTaskMatrixRequest` | `modules` | `string (repeated)` | 2 | 空 = 全部模块 |
@@ -415,8 +438,8 @@
 | `ListVtaskSharedBodyEntriesResponse.Item` | `name` | `string` | 1 | 相对 prefix 的下一层名称 |
 | `ListVtaskSharedBodyEntriesResponse.Item` | `type` | `string` | 2 | "dir" | "file" |
 | `ListVtaskSharedBodyEntriesResponse.Item` | `body_count` | `int64` | 3 | dir：目录下（任意深度）去重 body 数 |
-| `ListVtaskSharedBodyEntriesResponse.Item` | `begin_time` | `google.protobuf.Timestamp` | 4 | dir：MIN(begin_time) |
-| `ListVtaskSharedBodyEntriesResponse.Item` | `end_time` | `google.protobuf.Timestamp` | 5 | dir：MAX(end_time) |
+| `ListVtaskSharedBodyEntriesResponse.Item` | `started_at` | `google.protobuf.Timestamp` | 4 | dir：MIN(started_at) |
+| `ListVtaskSharedBodyEntriesResponse.Item` | `finished_at` | `google.protobuf.Timestamp` | 5 | dir：MAX(finished_at) |
 | `ListVtaskSharedBodyEntriesResponse.Item` | `modules` | `map<string, VtaskSharedBodyTaskFields>` | 6 | file：各模块字段集 |
 | `ListVtaskSharedBodyEntriesResponse.Item` | `body` | `string` | 7 | file：原始 t.body（管道入口）；dir 为空 |
 | `RetryVtaskSharedBodyTaskRequest` | `vtask_id` | `int64` | 1 |  |
@@ -435,6 +458,10 @@
 | `DeleteVtaskSharedBodyTasksResponse` | `deleted` | `int64` | 1 |  |
 | `DeleteVtaskSharedBodyTasksResponse` | `task_ids` | `int64 (repeated)` | 2 | 被删除的 task id，升序 |
 | `DeleteTaskRequest` | `task_id` | `int64` | 1 |  |
+| `UpdateTaskRequest` | `task_id` | `int64` | 1 |  |
+| `UpdateTaskRequest` | `update_mask` | `google.protobuf.FieldMask` | 2 |  |
+| `UpdateTaskRequest` | `status_code` | `string` | 3 |  |
+| `UpdateTaskRequest` | `headers` | `string` | 4 |  |
 | `ValidateAppRequest` | `yaml_content` | `string` | 1 |  |
 | `ValidateAppResponse` | `valid` | `bool` | 1 |  |
 | `ValidateAppResponse` | `app_name` | `string` | 2 |  |
@@ -463,7 +490,6 @@
 | `SetTaskFinished` | `TaskExecMessage` | `google.protobuf.Empty` |  |
 | `UpdateBatchTask` | `BatchTaskStatus` | `google.protobuf.Empty` |  |
 | `AddTaskList` | `TaskList` | `google.protobuf.Int64Value` |  |
-| `StoreEvent` | `Event` | `google.protobuf.Empty` |  |
 
 ### 消息
 
@@ -516,14 +542,6 @@
 | `SlotEvent` | `task_tm` | `google.protobuf.Timestamp` | 12 |  |
 | `SlotEvent` | `details` | `map<string, string>` | 21 |  |
 | `SlotEvent` | `extras` | `map<string, string>` | 22 |  |
-| `Event` | `type` | `EventType` | 1 |  |
-| `Event` | `obj_id` | `int32` | 2 |  |
-| `Event` | `t` | `google.protobuf.Timestamp` | 3 |  |
-| `Event` | `tag` | `string` | 4 |  |
-| `Event` | `level` | `LogLevel` | 5 |  |
-| `Event` | `code` | `int32` | 6 |  |
-| `Event` | `txt` | `string` | 7 |  |
-| `Event` | `json` | `google.protobuf.Struct` | 8 |  |
 
 ### 枚举
 
@@ -540,14 +558,6 @@
 | `SlotEventType` | `SLOT_IDLE` | 11 |  |
 | `SlotEventType` | `SLOT_DEBUG` | 20 |  |
 | `SlotEventType` | `SLOT_ERROR` | 21 |  |
-| `Event.EventType` | `TASK` | 0 |  |
-| `Event.EventType` | `SLOT` | 1 |  |
-| `Event.EventType` | `MISC` | 2 |  |
-| `Event.LogLevel` | `DEBUG` | 0 |  |
-| `Event.LogLevel` | `INFO` | 1 |  |
-| `Event.LogLevel` | `WARN` | 2 |  |
-| `Event.LogLevel` | `ERROR` | 3 |  |
-| `Event.LogLevel` | `FATAL` | 4 |  |
 
 
 ## coordination.proto
@@ -603,7 +613,7 @@
 | `ListSemaphoresResponse.Node` | `is_leaf` | `bool` | 5 |  |
 | `ListSemaphoresResponse.Node` | `child_count` | `int32` | 6 |  |
 | `ListSemaphoresResponse.Node` | `vtask` | `int64` | 7 |  |
-| `ListSemaphoresResponse.Node` | `t` | `google.protobuf.Timestamp` | 8 |  |
+| `ListSemaphoresResponse.Node` | `updated_at` | `google.protobuf.Timestamp` | 8 |  |
 | `ListSemaphoresResponse.Node` | `id` | `int32` | 9 |  |
 | `ListSemaphoresResponse.Node` | `app` | `int32` | 10 |  |
 | `CreateSemaphoreRequest` | `app_id` | `int32` | 1 |  |
@@ -633,7 +643,7 @@
 | `ListVariablesResponse.Node` | `is_leaf` | `bool` | 4 |  |
 | `ListVariablesResponse.Node` | `child_count` | `int32` | 5 |  |
 | `ListVariablesResponse.Node` | `vtask` | `int64` | 6 |  |
-| `ListVariablesResponse.Node` | `t` | `google.protobuf.Timestamp` | 7 |  |
+| `ListVariablesResponse.Node` | `updated_at` | `google.protobuf.Timestamp` | 7 |  |
 | `ListVariablesResponse.Node` | `id` | `int32` | 8 |  |
 | `ListVariablesResponse.Node` | `app` | `int32` | 9 |  |
 | `SetVariableRequest` | `app_id` | `int32` | 1 |  |
@@ -648,7 +658,7 @@
 | `GetGlobalResponse` | `value` | `string` | 2 |  |
 | `KeyValue` | `key` | `string` | 1 |  |
 | `KeyValue` | `value` | `string` | 2 |  |
-| `KeyValue` | `t` | `google.protobuf.Timestamp` | 3 |  |
+| `KeyValue` | `updated_at` | `google.protobuf.Timestamp` | 3 |  |
 | `ListGlobalsRequest` | `prefix` | `string` | 1 |  |
 | `ListGlobalsRequest` | `leaf_only` | `bool` | 2 |  |
 | `ListGlobalsResponse` | `globals` | `KeyValue (repeated)` | 1 |  |
@@ -918,7 +928,7 @@
 | `ListClusters` | `ListClustersRequest` | `ListClustersResponse` |  |
 | `GetCluster` | `GetClusterRequest` | `GetClusterResponse` |  |
 | `CreateCluster` | `CreateClusterRequest` | `CreateClusterResponse` |  |
-| `DeleteCluster` | `DeleteClusterRequest` | `google.protobuf.Empty` |  |
+| `DeleteCluster` | `DeleteClusterRequest` | `DeleteClusterResponse` |  |
 | `SetClusterStatus` | `SetClusterStatusRequest` | `google.protobuf.Empty` |  |
 | `ListHosts` | `ListHostsRequest` | `ListHostsResponse` |  |
 | `GetHost` | `GetHostRequest` | `GetHostResponse` |  |
@@ -932,6 +942,7 @@
 | `AddSlots` | `AddSlotsRequest` | `AddSlotsResponse` |  |
 | `RemoveSlots` | `RemoveSlotsRequest` | `RemoveSlotsResponse` |  |
 | `SetSlotStatus` | `SetSlotStatusRequest` | `google.protobuf.Empty` |  |
+| `UpdateSlot` | `UpdateSlotRequest` | `google.protobuf.Empty` |  |
 | `GetSlotParameter` | `GetSlotParameterRequest` | `GetSlotParameterResponse` |  |
 | `SetSlotParameter` | `SetSlotParameterRequest` | `google.protobuf.Empty` |  |
 | `GetClusterGrpcServer` | `GetClusterGrpcServerRequest` | `GetClusterGrpcServerResponse` |  |
@@ -956,6 +967,11 @@
 | `ListClustersResponse.Item` | `slot_total` | `int32` | 6 |  |
 | `ListClustersResponse.Item` | `slot_used` | `int32` | 7 |  |
 | `ListClustersResponse.Item` | `grpc_server` | `string` | 8 |  |
+| `ListClustersResponse.Item` | `hosts_on` | `int32` | 9 |  |
+| `ListClustersResponse.Item` | `hosts_pending` | `int32` | 10 |  |
+| `ListClustersResponse.Item` | `hosts_error` | `int32` | 11 |  |
+| `ListClustersResponse.Item` | `allocations_active` | `int32` | 12 |  |
+| `ListClustersResponse.Item` | `allocations_total` | `int32` | 13 |  |
 | `GetClusterRequest` | `name` | `string` | 2 |  |
 | `GetClusterResponse` | `id` | `int32` | 1 |  |
 | `GetClusterResponse` | `name` | `string` | 2 |  |
@@ -966,9 +982,51 @@
 | `GetClusterResponse` | `created_at` | `google.protobuf.Timestamp` | 7 |  |
 | `GetClusterResponse` | `hosts` | `string (repeated)` | 10 |  |
 | `GetClusterResponse` | `apps` | `string (repeated)` | 11 |  |
+| `GetClusterResponse` | `label` | `string` | 12 |  |
+| `GetClusterResponse` | `comment` | `string` | 13 |  |
+| `GetClusterResponse` | `backend` | `ClusterBackend` | 14 |  |
+| `GetClusterResponse` | `allocations` | `ClusterAllocation (repeated)` | 15 |  |
+| `GetClusterResponse` | `admin_app` | `int32` | 16 |  |
+| `GetClusterResponse` | `host_count` | `int32` | 17 |  |
+| `GetClusterResponse` | `hosts_on` | `int32` | 18 |  |
+| `GetClusterResponse` | `hosts_pending` | `int32` | 19 |  |
+| `GetClusterResponse` | `hosts_error` | `int32` | 20 |  |
+| `GetClusterResponse` | `allocations_active` | `int32` | 21 |  |
+| `GetClusterResponse` | `allocations_total` | `int32` | 22 |  |
+| `ClusterBackend` | `type` | `string` | 1 |  |
+| `ClusterBackend` | `account` | `string` | 2 |  |
+| `ClusterBackend` | `partition` | `string` | 3 |  |
+| `ClusterBackend` | `time_limit` | `string` | 4 |  |
+| `ClusterBackend` | `image` | `string` | 5 |  |
+| `ClusterBackend` | `group_index_width` | `int32` | 6 |  |
+| `ClusterBackend` | `node_index_width` | `int32` | 7 |  |
+| `ClusterBackend` | `cpu_only` | `string` | 8 |  |
+| `ClusterBackend` | `min_tmp_gb` | `int32` | 9 |  |
+| `ClusterAllocation` | `group_name` | `string` | 1 |  |
+| `ClusterAllocation` | `partition` | `string` | 2 |  |
+| `ClusterAllocation` | `account` | `string` | 3 |  |
+| `ClusterAllocation` | `time_limit` | `string` | 4 |  |
+| `ClusterAllocation` | `num_nodes` | `int32` | 5 | requested |
+| `ClusterAllocation` | `status` | `string` | 6 | persisted: allocated | released | failed |
+| `ClusterAllocation` | `created_at` | `string` | 7 |  |
+| `ClusterAllocation` | `released_at` | `string` | 8 |  |
+| `ClusterAllocation` | `cpu_only` | `string` | 9 |  |
+| `ClusterAllocation` | `min_tmp_gb` | `int32` | 10 |  |
+| `ClusterAllocation` | `state` | `string` | 11 | Requested | Active | Partial | Released | Failed |
+| `ClusterAllocation` | `hosts_total` | `int32` | 12 |  |
+| `ClusterAllocation` | `hosts_on` | `int32` | 13 |  |
+| `ClusterAllocation` | `hosts_pending` | `int32` | 14 |  |
+| `ClusterAllocation` | `hosts_error` | `int32` | 15 |  |
+| `ClusterAllocation` | `allocate_task_id` | `int64` | 16 |  |
+| `ClusterAllocation` | `allocate_task_status` | `string` | 17 |  |
+| `ClusterAllocation` | `last_error` | `string` | 18 |  |
+| `ClusterAllocation` | `expires_at` | `string` | 19 |  |
 | `CreateClusterRequest` | `yaml_content` | `string` | 1 |  |
 | `CreateClusterResponse` | `name` | `string` | 2 |  |
 | `DeleteClusterRequest` | `name` | `string` | 2 |  |
+| `DeleteClusterResponse` | `detached_apps` | `int32` | 1 |  |
+| `DeleteClusterResponse` | `detached_modules` | `int32` | 2 |  |
+| `DeleteClusterResponse` | `deleted_hosts` | `int32` | 3 |  |
 | `SetClusterStatusRequest` | `status` | `string` | 2 |  |
 | `SetClusterStatusRequest` | `name` | `string` | 3 |  |
 | `ListHostsRequest` | `status` | `string` | 2 |  |
@@ -984,6 +1042,9 @@
 | `ListHostsResponse.Item` | `created_at` | `google.protobuf.Timestamp` | 9 |  |
 | `ListHostsResponse.Item` | `port` | `int32` | 10 |  |
 | `ListHostsResponse.Item` | `uname` | `string` | 11 |  |
+| `ListHostsResponse.Item` | `role` | `string` | 12 |  |
+| `ListHostsResponse.Item` | `label` | `string` | 13 |  |
+| `ListHostsResponse.Item` | `last_active` | `google.protobuf.Timestamp` | 14 |  |
 | `GetHostRequest` | `host_id` | `int32` | 1 |  |
 | `GetHostResponse` | `id` | `int32` | 1 |  |
 | `GetHostResponse` | `hostname` | `string` | 2 |  |
@@ -992,6 +1053,10 @@
 | `GetHostResponse` | `status` | `string` | 6 |  |
 | `GetHostResponse` | `labels` | `string` | 7 |  |
 | `GetHostResponse` | `created_at` | `google.protobuf.Timestamp` | 8 |  |
+| `GetHostResponse` | `role` | `string` | 9 |  |
+| `GetHostResponse` | `port` | `int32` | 10 |  |
+| `GetHostResponse` | `uname` | `string` | 11 |  |
+| `GetHostResponse` | `last_active` | `google.protobuf.Timestamp` | 12 |  |
 | `CreateHostRequest` | `hostname` | `string` | 1 |  |
 | `CreateHostRequest` | `ip_addr` | `string` | 2 |  |
 | `CreateHostRequest` | `uname` | `string` | 4 |  |
@@ -1067,7 +1132,7 @@
 | `ListSlotLogsResponse` | `page_info` | `PageInfo` | 2 |  |
 | `ListSlotLogsResponse.Item` | `id` | `int64` | 1 |  |
 | `ListSlotLogsResponse.Item` | `event_type` | `string` | 2 |  |
-| `ListSlotLogsResponse.Item` | `t` | `google.protobuf.Timestamp` | 3 |  |
+| `ListSlotLogsResponse.Item` | `occurred_at` | `google.protobuf.Timestamp` | 3 |  |
 | `ListSlotLogsResponse.Item` | `task_id` | `int64` | 4 |  |
 | `ListSlotLogsResponse.Item` | `task_tm` | `google.protobuf.Timestamp` | 5 |  |
 | `ListSlotLogsResponse.Item` | `details` | `string` | 6 |  |
@@ -1084,6 +1149,11 @@
 | `RemoveSlotsResponse` | `removed` | `int32` | 1 |  |
 | `SetSlotStatusRequest` | `slot_id` | `int32` | 1 |  |
 | `SetSlotStatusRequest` | `status` | `string` | 2 |  |
+| `UpdateSlotRequest` | `slot_id` | `int32` | 1 |  |
+| `UpdateSlotRequest` | `update_mask` | `google.protobuf.FieldMask` | 2 |  |
+| `UpdateSlotRequest` | `host` | `string` | 3 |  |
+| `UpdateSlotRequest` | `status` | `string` | 4 |  |
+| `UpdateSlotRequest` | `parameters` | `string` | 5 |  |
 | `GetSlotParameterRequest` | `slot_id` | `int32` | 1 |  |
 | `GetSlotParameterRequest` | `parameter` | `string` | 2 |  |
 | `GetSlotParameterResponse` | `value` | `string` | 1 |  |
@@ -1106,14 +1176,17 @@
 | `AllocateClusterRequest` | `min_tmp_gb` | `int32` | 7 |  |
 | `AllocateClusterResponse` | `num_groups` | `int32` | 1 |  |
 | `AllocateClusterResponse` | `group_names` | `string (repeated)` | 2 |  |
+| `AllocateClusterResponse` | `allocations` | `ClusterAllocation (repeated)` | 3 |  |
 | `ReleaseClusterRequest` | `cluster_name` | `string` | 1 |  |
 | `ReleaseClusterRequest` | `group_name` | `string` | 2 |  |
 | `ReleaseClusterRequest` | `all` | `bool` | 3 |  |
 | `ReleaseClusterResponse` | `released_hosts` | `int32` | 1 |  |
+| `ReleaseClusterResponse` | `group_names` | `string (repeated)` | 2 |  |
 | `RenewClusterRequest` | `cluster_name` | `string` | 1 |  |
 | `RenewClusterRequest` | `group_name` | `string` | 2 |  |
 | `RenewClusterRequest` | `all` | `bool` | 3 |  |
 | `RenewClusterResponse` | `renewed_groups` | `int32` | 1 |  |
+| `RenewClusterResponse` | `group_names` | `string (repeated)` | 2 |  |
 
 
 ## user.proto

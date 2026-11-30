@@ -62,3 +62,13 @@ Claude Code 的接入步骤和示例提示词见目录内 `README.md`。连接�
 `CODE_PATH` 必须指向远端计算节点可见的路径，见目录内 `README.md`。
 
 
+
+
+## 5. group-assist
+调度特性应用模板：vtask 分组计算 + 组内代跑（assist）+ 全局节点跨组平衡 +
+本地跟随链（prepare → compute → post → ship → collect）。
+不依赖业务背景，每个任务是一个编号；演示"慢节点积压、快节点代跑"和
+"全局节点跨组帮忙"两类调度行为。
+
+目录内提供三种配置（`local.env` / `assist-only.env` / `inline.env`）做对照，
+运行步骤与观察方法见 `examples/group-assist/README.md`。

@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from `cmd/webui/frontend/src/schema/app-schema.json` (JSON Schema) by `make docs-gen` (go-scalebox); DO NOT EDIT -->
-<!-- source: go-scalebox@762bb55 (2026-11-22) -->
+<!-- source: go-scalebox@bed8f75 (2026-11-29) -->
 
 
 # App YAML 参考
@@ -43,7 +43,7 @@
 | `comment` | `string` | 否 | — | 备注说明 |
 | `volumes` | array<`string`> | 否 | — | 挂载卷列表 |
 | `environments` | array<`string`> | 否 | — | 环境变量列表 |
-| `slots` | array<`string`> | 否 | — | Slot 列表（支持正则；匹配 hostname 第一段，如 h0、n0-[01]） |
+| `slots` | array<`string`> | 否 | — | Slot 列表（支持正则；匹配 hostname 第一段，如 h0、n0-[01]）。三种写法：host、host:count、host:count:*（全局槽，跨组代跑）。第三段不是 * 的旧“组槽”语法在创建/更新时被拒绝 |
 | `slot_cpusets` | array<`string`> | 否 | — | 每节点按 slot 序号（seq）依次分配的 CPU 亲和列表（如 0-1、2-3）；项数必须等于每节点 slot 数。配置后容器启动时注入 SLOT_SEQ / SLOT_CPUSET 环境变量 |
 | `sink_modules` | array<`string`> | 否 | — | 下游模块集合（VTask 管道路由，DAG 边来源） |
 | `sink_vmodules` | array<`string`> | 否 | — | 下游虚拟模块集合 |
@@ -98,7 +98,9 @@
 | `task_batch_size` | string / number | 否 | — | 批量获取任务的数量，slot 单批次读取的最大消息数，缺省 1 |
 | `visible` | `string` | 否 | — | 在流水线逻辑图中是否可见，缺省 'yes' 取值：`yes`, `no` |
 | `task_id_in_headers` | `string` | 否 | — | 该模块中 task 的 headers 中是否包含 task_id 值 取值：`no`, `yes` |
-| `node_progress_gap` | `string` | 否 | — | 针对指定 module 同一组内 node 间运行同步，最快与最慢 node 间运行的 task 最大差值。格式示例：{"prefix1":4,"node_prefix2":6} |
+| `node_progress_gap` | `string` | 否 | — | 按 host 短名前缀正则分组，同一组内允许的进度差。格式：{"节点前缀正则":最大差值}，如 {"[a-z][0-9][0-9]":3}。key 自动加锚点 ^(key)(.*)，不能含 ^/$/捕获组；value 为正整数。快节点领先组内最慢节点超过差值时减少本批领取数；配置 node_dispatch: assist 时代跑最慢节点的任务 |
+| `node_dispatch` | `string` | 否 | "local" | 节点派发角色。assist = 组内代跑：快节点领先组内最慢节点 node_progress_gap 个任务后，每轮代跑最慢节点的 1 个任务。要求 task_dist_mode=HOST-BOUND、node_progress_gap、node_data_header 同时配置 取值：`local`, `assist` |
+| `node_data_header` | `string` | 否 | — | 代跑的数据前提 header 名（如 _global_input）。平台只把该 header 存在且非空的 task 放给其他节点；被代跑的 task 由 agent 注入 SLOT_ROLE=group，模块脚本据此改读全局副本。header 指向的副本是否存在由应用保证，平台不校验 |
 | `vtask_role` | `string` | 否 | — | vtask 处理中的当前角色：head 是起始模块，tail 是结束模块，core 是算法模块 取值：`head`, `core`, `tail` |
 | `vtask_size` | string / number | 否 | — | 可同时处于就绪/运行状态的 vtask 数量上限，app 解析时创建对应信号量及初值 |
 | `slot_start_batch_size` | string / number | 否 | 1 | 每模块每节点每轮批量启动的 slot 数，用于单节点大量 slot 时加快启动；合法范围 1~100，非法值/0 按 1 处理 |

@@ -1,0 +1,33 @@
+name: node-dispatch-assist.features
+cluster: ${CLUSTER}
+
+modules:
+  # 组内代跑：n0-0 快、n0-1 慢（由任务体决定耗时），差达到 gap 后 n0-0 代跑 n0-1 的任务
+  assist-mod:
+    base_image: scalebox.net/platform/agent:latest
+    arguments:
+      code_path: ${CODE_DIR}
+      poll_interval_seconds: 1
+    parameters:
+      task_dist_mode: HOST-BOUND
+      node_dispatch: assist
+      node_data_header: _global_input
+      node_progress_gap: '{"n0":1}'
+      task_batch_size: 1
+    slots:
+      - n0-[01]
+
+  # 全局槽：n1-0 建 1 个 * 槽，每轮从最慢 host（n0-1）领取 1 个任务
+  global-mod:
+    base_image: scalebox.net/platform/agent:latest
+    arguments:
+      code_path: ${CODE_DIR}
+      poll_interval_seconds: 1
+    parameters:
+      task_dist_mode: HOST-BOUND
+      node_data_header: _global_input
+      node_progress_gap: '{"n0":1}'
+      task_batch_size: 1
+    slots:
+      - n0-[01]
+      - n1-0:1:*

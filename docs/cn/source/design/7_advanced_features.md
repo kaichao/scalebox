@@ -140,15 +140,33 @@
 标准流控属性 `vtask_size`：vtask-head 启动时计数器减一，vtask-tail（或主路由）完成后加一；计数器 <= 0 时新 vtask 不能运行。按 `task_dist_mode` 生成三种信号量（`vtask_size:<mod>` / `host_vtask_size:<mod>:<host>` / `group_vtask_size:<mod>:<组号>`）；命名、作用域与生命周期见
 [`reference/semaphore-variable.md`](https://github.com/kaichao/scalebox/blob/dev/docs/reference/semaphore-variable.md) §4–§5，vtask 管道中的用法见 [VTask §3.4](3_vtask.md)。
 
-### 7.2.4 节点组并行同步准入控制
+### 7.2.4 节点组并行同步准入控制与组内代跑
 
-标准流控属性 `node_progress_gap`（格式 `{"节点前缀":最大差值,...}`）：平台为每个
-目标节点维护 `node_progress:<module>:<host>` 信号量，每完成一个 task 加一。slot 在
-领取任务前用 `semagroup` 的 `DiffMin`（当前节点进度 − 组内最慢节点进度）与配置差值
-比较，超出时减少本批领取数——快节点自动等慢节点。
+**进度差流控**：标准流控属性 `node_progress_gap`（格式 `{"节点前缀正则":最大差值,...}`，
+如 `{"[a-z][0-9][0-9]":3}`）。平台按 host 短名前缀正则自动分组（`d00`～`d14` 各成一组），
+为每个目标节点维护 `node_progress:<module>:<host>` 信号量，按 task 的 `to_host` 记账。
+slot 在领取任务前用 `semagroup` 的 `DiffMin`（当前节点进度 − 组内最慢节点进度）与配置
+差值比较，超出时减少本批领取数——快节点自动等慢节点。
 
-主路由/模块按任务处理进度更新信号量，业务模块基于计数值实现同步流控。示例见
-`features/node-progress-gap/README.md`。
+**组内代跑（assist）**：模块参数 `node_dispatch: assist` 打开后，快节点领先组内最慢
+节点 `node_progress_gap` 个任务时，不再空转等待，而是每轮领取最慢节点 1 个任务代跑；
+慢节点积压被消化后，进度自然拉平。
+
+**全局节点（跨组代跑）**：slot 写成 `host:count:*` 即为全局槽。全局槽不领本机任务，
+每轮从所有组中进度最小的 host 领 1 个任务，用于组间不均衡时的追赶。全局节点同时要
+配置下游模块（如 down-sample/fits-redist）的普通槽，否则代跑到该节点的任务在第二跳
+无人处理。
+
+**数据前提**：代跑的前提是任务本地输入在全局存储有副本，且副本路径写在模块参数
+`node_data_header` 声明的 header 里（如 `_global_input`）。平台只把带该 header 的任务
+放给其他节点，并用 agent 注入的 `SLOT_ROLE=group` 通知模块脚本改读全局副本。副本产出
+与清理由应用负责，平台不校验。
+
+**下游仍在执行节点本地**：代跑产物写在执行节点本地存储，下游模块通过路由（如主路由
+设置 `to_ip` 跟随上一跳执行节点）在同一节点消费；平台不做数据搬移。
+
+完整可运行的示例（vtask 分组 + 组内代跑 + 全局节点 + 本地跟随链）见
+`examples/group-assist/`；进度差流控的早期示例见 `features/node-progress-gap/README.md`。
 
 
 

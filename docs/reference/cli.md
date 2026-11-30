@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from `scalebox <command> --help` (Cobra) by `make docs-gen` (go-scalebox); DO NOT EDIT -->
-<!-- source: go-scalebox@762bb55 (2026-11-22) -->
+<!-- source: go-scalebox@bed8f75 (2026-11-29) -->
 
 
 # Scalebox CLI 参考

@@ -60,3 +60,15 @@ scalebox task list --app-id <app_id>       # 数秒内转为 -3/0
 | 死锁：组内部分任务占资源、部分等闸门 | 闸门挂到了任务级 → 移到批入口（INV-14） |
 | 在制批数超过 `vtask_size` | 检查 head 是否对 `vtask_size:wait-queue` 加 1（INV-10）、是否重复 unbind（INV-11） |
 | 一启动就被拦 | 首轮盲区：`VTASK_SIZE=1` 串行化；或阈值高于当前可用空间 |
+
+## 附：节点间均衡（代跑）
+
+这是"再分配"而不是"闸门"：快节点在领先组内最慢节点 `node_progress_gap` 个任务后，
+代跑最慢节点的任务；全局节点用 `host:count:*` 槽做跨组代跑。
+
+- 模块参数：`node_dispatch: assist` + `node_progress_gap` + `node_data_header`（三者齐全，创建/更新时校验）。
+- 数据前提：任务必须带 `node_data_header` 指向的全局副本（由应用生产）；被代跑的 task 由 agent 注入 `SLOT_ROLE=group`。
+- 下游本地性：代跑产物留在执行节点，下游用 `to_ip` 跟到执行节点；代跑节点（含全局节点）必须配置下游槽。
+- 抢空兜底：快节点领先 `gap` 后本地停领；若落后节点此时没有待办任务，平台回退本地领取（一轮 1 个），避免"快节点任务无人领、慢节点无任务"的双向僵死。
+- 可运行模板：`examples/group-assist/`（`local` / `assist-only` / `inline` 三种配置对照）。
+- 规则详见 INV-26，参数见 `docs/reference/app-yaml.md` 的 `module.parameters`。

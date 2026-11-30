@@ -80,15 +80,16 @@ my-module:
 ```
 
 - 字段清单与类型见 [`reference/app-yaml.md`](https://github.com/kaichao/scalebox/blob/dev/docs/reference/app-yaml.md)。
-- `slots` 支持两种写法：
+- `slots` 支持三种写法：
 
   ```yaml
   slots:
-    - ${nodes}[:n]
-    - ${nodes}:${n}:${group_prefix}
+    - ${nodes}
+    - ${nodes}:${n}
+    - ${nodes}:${n}:*
   ```
 
-  第二行用于 HOST-BOUND 的全局/分组 slot；`nodes` 写主机短名或正则（如 `h0`、`n0-[01]`），不要写 FQDN；`n` 为数量；`group_prefix` 为正则，在分组 slot 的 `parameters` 中设置。
+  第三行用于 HOST-BOUND 的全局槽（跨组代跑）；`nodes` 写主机短名或正则（如 `h0`、`n0-[01]`），不要写 FQDN；`n` 为数量。第三段不是 `*` 的旧“组槽”语法在创建/更新时被拒绝。
 - `sink_modules` 标识模块间的物理关联（跨集群）；`sink_vmodules` 表示模块间的逻辑关系。
 
 ## 1.4 集群定义规范

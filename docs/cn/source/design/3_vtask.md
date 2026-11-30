@@ -125,7 +125,7 @@ vtask bind 分配的资源本质是**计算位置（placement）**——vtask �
 
 **节点组的成员没有平台级定义**：组内包含哪些节点、组内如何分发，仍由应用业务逻辑决定（vtask-head 脚本路由 + vtask-core 以 HOST-BOUND 部署在组内节点上）。平台只管理"组"这个锚点维度。
 
-组内节点可以用**独立组节点**（组 slot）承载：在 vtask-core 的 `slots` 中写 `<host>:<count>:<group_prefix>`（如 `y00-00:4:x43`），平台在 `host` 上建 `count` 个组 slot，每个 slot 领取 `to_host` 匹配 `group_prefix.+` 或未指定 `to_host` 的 task。组节点的排空与替换见 §3.3.3。
+组内均衡用 `node_dispatch: assist` 组内代跑（快节点领先组内最慢节点 `node_progress_gap` 个任务后接手）；组间均衡用**全局节点**：在 vtask-core 等 HOST-BOUND 模块的 `slots` 中写 `<host>:<count>:*`（如 `z01-00:4:*`），平台在全局节点上建全局槽，每轮领取所有组中进度最慢 host 的 1 个 task。全局节点与组内节点的排空见 §3.3.3，设计细节见 `docs/node-dispatch-design.md`。
 
 **资源占用与释放**：占用 = `vtask bind` 原子扣减 + `_vtask_head_module`/`_vtask_host`/`_vtask_group` 随 task 链传播（HOST-BOUND 根 task 带 `_vtask_host`；GROUP-BOUND 根 task 带 `_vtask_group`，`_vtask_host` 由 core 任务携带）；`_vtask_size_sema` 已降为兼容/内部（新任务不再写，由这三个属性重建）；释放由 controld 自动完成（错误回滚用 `vtask unbind`），见 §3.4.5 与 §3.3.6。每个主机/组的在制 vtask 数 ≤ `vtask_size`。
 
@@ -203,18 +203,18 @@ modules:
 - controld 在 core 入库时把 `_vtask_host` 更新为显式 `to_host`；最终无法确定 `to_host` 的 GROUP-BOUND core 任务拒绝入库
 - 组号优先取 `_vtask_group`（老 wait-queue 回退 `_vtask_size_sema`）；配额 `group_vtask_size` 只用组号，`_vtask_host` 不参与 sema 重建
 
-**独立组节点**：vtask-core（及其他 HOST-BOUND 模块）的 `slots` 支持组 slot 语法：
+**全局槽**：vtask-core（及其他 HOST-BOUND 模块）的 `slots` 支持全局槽语法：
 
 ```
-<host>:<count>:<group_prefix>
+<host>:<count>:*
 ```
 
 | 配置 | 含义 |
 |---|---|
-| `y00-00:4:x43` | 在组锚点节点 y00-00 上建 4 个组 slot，领取 `to_host` 匹配 `x43.+` 的 task |
-| `z00-00:4:x` | 第三段为单个字母：前缀为 `x`，匹配所有 `x` 开头的 host |
+| `z01-00:4:*` | 在全局节点 z01-00 上建 4 个全局槽，每轮领取所有组中进度最慢 host 的 1 个 task |
+| `z01-0[0-4]:4:*` | 5 个全局节点各 4 个全局槽 |
 
-组 slot 在组锚点节点本机执行 task；`to_host` 未指定的 task 也可被组 slot 领取。组 slot 的 `group_prefix` 只影响领取条件，不改变组的资源标识（组号仍由 head slot 的 seq 决定）。
+全局槽跨组代跑、不领本机任务；要求模块配置 `node_progress_gap` 与 `node_data_header`，task 带对应的全局数据副本（由应用保证）。组内均衡用 `node_dispatch: assist`。第三段不是 `*` 的旧“组槽”语法在创建/更新时被拒绝。全局节点上要同时给本地跟随模块（如 down-sample/fits-redist）建普通槽，只在组内运行的模块（如 fits-merge）不要建。
 
 **组节点生命周期**：
 

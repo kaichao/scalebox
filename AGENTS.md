@@ -20,6 +20,7 @@
 | **先建立全局图** | [`docs/agents/00-model.md`](./docs/agents/00-model.md)（心智模型）、[`glossary.md`](./docs/agents/glossary.md)（术语） |
 | **按步骤做一件事** | [`docs/agents/recipes/`](./docs/agents/recipes/README.md)：建 app / 加模块 / 流控 / vtask / 多节点 / 排障 / 验收 |
 | 从零写一个 app.yaml | [`docs/reference/app-yaml.md`](./docs/reference/app-yaml.md)、[`examples/hello-scalebox`](./examples/hello-scalebox/) |
+| 写调度类应用（vtask 分组、组内代跑、全局节点、本地跟随链） | [`examples/group-assist/`](./examples/group-assist/)（完整模板，含 `local`/`assist-only`/`inline` 三种配置对照） |
 | 查 CLI 命令与 flags | [`docs/reference/cli.md`](./docs/reference/cli.md) |
 | 模块怎么跑起来（挂载/注入/路由） | [`docs/reference/module.md`](./docs/reference/module.md) |
 | slot 运行态 / 等待原因 / 心跳 / 空闲预算 | [`docs/reference/slot-runtime.md`](./docs/reference/slot-runtime.md)、[`20-diagnosis.md`](./docs/agents/20-diagnosis.md) |

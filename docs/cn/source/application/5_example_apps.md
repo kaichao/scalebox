@@ -81,6 +81,32 @@ cat default-tasks.txt | scalebox run -e scalebox.env
 - 批量任务处理
 - 资源优化调度
 
-## 5.6 设计模式与最佳实践
+## 5.6 group-assist：调度特性应用模板
+
+组内代跑（assist）、全局节点跨组平衡、本地跟随链的完整示例。不依赖业务背景：每个
+任务是一个编号，流水线把它算成一个数并按组汇总，慢节点由同组快节点或全局节点代跑。
+
+### group-assist 运行示例
+
+```bash
+cd examples/group-assist
+bash setup.sh 40
+scalebox run -e inline.env          # 输出 {"app_id":N}
+export APP_ID=N
+scalebox semaphore create --sema-file dispatch.sema
+bash run.sh 40
+bash report.sh $APP_ID
+```
+
+目录内提供三种配置做对照：`local.env`（不代跑）、`assist-only.env`（只组内代跑）、
+`inline.env`（组内代跑 + 全局节点）。运行前提、拓扑与观察方法见目录内 `README.md`。
+
+### group-assist 应用特点
+- vtask 分组（GROUP-BOUND，2 组）
+- 组内代跑（`node_dispatch: assist`）与全局槽（`host:count:*`）跨组平衡
+- 本地跟随链（post/ship）与指定节点汇总（collect）
+- 可作为 AI 辅助编程的应用模板（含 `AGENTS.md`）
+
+## 5.7 设计模式与最佳实践
 
 示例只展示“怎么跑”；应用设计模式（简单流水线、多级流水线、并行流水线、混合并行、跨集群）与最佳实践（模块划分、数据流设计、性能优化、可维护性、容错设计）见 {doc}`应用设计 <3_app_design>` §3.5/§3.6。

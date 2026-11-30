@@ -46,16 +46,16 @@
 
 ## 4. `t_slot_runtime`
 
-`t_slot_runtime` 与 `t_slot` 1:1，随 slot 删除级联删除。过渡期 `t_slot.last_active` /
-`t_slot.create_code` 仍双写，不删除。
+`t_slot_runtime` 与 `t_slot` 1:1，随 slot 删除级联删除。旧列 `t_slot.last_active` /
+`t_slot.create_code` 已删除，运行时状态只存本表。
 
 | 字段 | 更新点 | 说明 |
 |---|---|---|
 | `run_started_at` | `SLOT_START` / `SetSlotInitialized` / `RegisterSlot` | 本次 agent run 起点；用于过滤上一轮 run 的孤儿 exec |
-| `last_seen_at` | 每次 `SubmitSlotEvent` | 最近一次看到 slot 活动；旧列 `last_active` 双写 |
+| `last_seen_at` | 每次 `SubmitSlotEvent` | 最近一次看到 slot 活动 |
 | `last_poll_at` | `GetTaskList` | 最近一次轮询；内存缓存批量落表 |
 | `wait_reason` / `wait_detail` / `wait_since` | `GetTaskList` | 当前等待原因、明细、开始时间 |
-| `start_error_code` / `start_error_at` | actuator / `SLOT_CREATE` | 最近一次启动命令非零退出；成功启动或新 `STARTING` 清除；旧列 `create_code` 双写 |
+| `start_error_code` / `start_error_at` | actuator / `SLOT_CREATE` | 最近一次启动命令非零退出；成功启动或新 `STARTING` 清除 |
 | `idle_polls_remaining` | agent 上报 `extras["num_idle_polls"]` | 最后一次上报的空闲轮询剩余次数；`NULL` 表示未知 |
 | `updated_at` | 每次行更新 | 最近写入时间 |
 

@@ -122,6 +122,17 @@ scalebox host list                         # 看 Hostname 与 Status
 - 经 router/wait-queue 时，`_` header 的自动继承有门控（INV-05/08）；需要显式转发。
 - sink 投递是原子操作：同一身份重复（或与库中已有任务冲突）会让整批回滚并报 112；vtask-tail 应在全部分片完成后投一次。
 
+### 开了 assist/全局槽但没有代跑
+
+- 平台只把 `node_data_header` 非空的任务放给其他节点；先查 task 是否带该 header：
+  `select count(*) from t_task where mod_id=M and nullif(headers->>'<header>','') is not null;`
+- header 由应用生成（如 beam-form 的 `GEN_GLOBAL_DAT` 控制 pull-unpack 写全局副本）；
+  开关没开或生成失败时，任务全在本机执行，表现为“代跑了 0 个”。
+- `node_progress_gap` 未达到（进度按 `to_host` 记账、领取时 +1）：`semagroup list` 看
+  `node_progress:<module>:<host>`，差 ≥ gap 才会触发组内代跑。
+- 全局槽要处于 ON 才能领取；空闲退出后是 READY，等 controld 随新任务拉起。
+- 检查槽的 `parameters.group_prefix` 是否为 `*`（全局槽）以及创建时的参数校验错误。
+
 ### `_` header 丢失
 
 - 非路由模块：`_` 前缀自动继承；普通 header 不继承。

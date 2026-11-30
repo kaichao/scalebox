@@ -69,6 +69,7 @@ scalebox task show <task-id>
 | 卡链诊断 | `docs/agents/20-diagnosis.md` |
 | 建 app / 加模块 / 流控 / vtask | `docs/agents/recipes/` |
 | CLI / 字段 / header | `docs/reference/` |
+| 调度特性参考应用（vtask 分组、组内代跑、全局节点） | `examples/group-assist/` |
 | 可执行特性 | `features/` |
 
 ## 知识回流
@@ -175,6 +176,7 @@ AI 在应用仓工作时，按任务查以下资料：
 | 跨集群 queue 查看/清空 | [CLI 参考](https://github.com/kaichao/scalebox/blob/dev/docs/reference/cli.md) 的 `scalebox queue`、WebUI Coordination → Queues |
 | 建 app、加模块、配置流控、VTask、多节点 | [recipes/](https://github.com/kaichao/scalebox/blob/dev/docs/agents/recipes/README.md) |
 | 查 CLI、字段、header、信号量 | [docs/reference/](https://github.com/kaichao/scalebox/blob/dev/docs/reference/) |
+| 调度类应用模板（vtask 分组、组内代跑、全局节点、本地跟随链） | [examples/group-assist/README.md](https://github.com/kaichao/scalebox/blob/dev/examples/group-assist/README.md) |
 | 找可运行的最小特性与测试 | [features/](https://github.com/kaichao/scalebox/blob/dev/features/README.md) |
 | 把新发现写回平台 | [contributing.md](https://github.com/kaichao/scalebox/blob/dev/docs/agents/contributing.md) |
 

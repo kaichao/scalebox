@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from Go 源码中的 `os.Getenv` / `os.LookupEnv` / `getEnvString` 读取点 by `make docs-gen` (go-scalebox); DO NOT EDIT -->
-<!-- source: go-scalebox@762bb55 (2026-11-22) -->
+<!-- source: go-scalebox@bed8f75 (2026-11-29) -->
 
 
 # 环境变量参考（平台读取点）
@@ -21,27 +21,28 @@
 | `CONFLICT_ACTION` |  | `cmd/agent/sink_tasks.go:153` |
 | `DEBUG_SIGBUS` |  | `cmd/agent/main.go:134` |
 | `GRPC_SERVER` |  | `cmd/agent/init.go:165` |
-| `IS_SINGULARITY` |  | `cmd/agent/init.go:254` |
+| `IS_SINGULARITY` |  | `cmd/agent/init.go:246` |
 | `LOCAL_IP` |  | `cmd/agent/iobytes.go:186`, `cmd/agent/config/config.go:45` |
-| `LOCAL_SHMDIR` |  | `cmd/agent/init.go:306` |
-| `LOCAL_TMPDIR` |  | `cmd/agent/init.go:280` |
+| `LOCAL_SHMDIR` |  | `cmd/agent/init.go:298` |
+| `LOCAL_TMPDIR` |  | `cmd/agent/init.go:272` |
 | `LOG_FORMAT` | `json` | `cmd/agent/config/config.go:57` |
 | `LOG_LEVEL` | `info` | `cmd/agent/config/config.go:56` |
 | `MODULE_ID` |  | `cmd/agent/init.go:128` |
 | `NUM_IDLE_POLLS` |  | `cmd/agent/run.go:148`, `cmd/agent/run.go:235` |
-| `PLAT_MODULE_NAME` |  | `cmd/agent/init.go:145`, `cmd/agent/init.go:362` |
+| `PLAT_MODULE_NAME` |  | `cmd/agent/init.go:145`, `cmd/agent/init.go:354` |
 | `SINGULARITY_IMAGE` |  | `cmd/agent/config/config.go:62` |
 | `SINK_MODULE` |  | `cmd/agent/sink_tasks.go:99`, `cmd/agent/init.go:146` |
 | `SLOT_ID` |  | `cmd/agent/run.go:113`, `cmd/agent/config/config.go:44` |
-| `TMPDIR_GROUP` |  | `cmd/agent/init.go:331` |
-| `TMPFS_WORKDIR` |  | `cmd/agent/init.go:357` |
+| `SLOT_ROLE` |  | `cmd/agent/run.go:258` |
+| `TMPDIR_GROUP` |  | `cmd/agent/init.go:323` |
+| `TMPFS_WORKDIR` |  | `cmd/agent/init.go:349` |
 | `WORK_DIR` | `/work` | `cmd/agent/config/config.go:60` |
 
 ## controld
 
 | 变量 | 默认值 | 读取位置 |
 |---|---|---|
-| `CLEANUP_INTERVAL_MINUTES` |  | `cmd/controld/task/cache_attrset.go:67` |
+| `CLEANUP_INTERVAL_MINUTES` |  | `cmd/controld/task/cache_attrset.go:71` |
 | `CROSS_SERVER_MAX_RETRY_ATTEMPTS` |  | `cmd/controld/task/add_remote.go:18` |
 | `DATABASE_URL` |  | `cmd/controld/config/config.go:46` |
 | `DATA_VIEW_CELL_MAX_BYTES` | `8192` | `cmd/controld/grpc/data_view_service.go:71` |
@@ -50,20 +51,17 @@
 | `DATA_VIEW_PG_MAX_OPEN` | `2` | `cmd/controld/grpc/data_view_service.go:54` |
 | `DATA_VIEW_STATEMENT_TIMEOUT_MS` | `30000` | `cmd/controld/grpc/data_view_service.go:72` |
 | `DATA_VIEW_TABLE_DENYLIST` |  | `cmd/controld/grpc/data_view_service.go:92` |
-| `DEFAULT_EXPIRATION_MINUTES` |  | `cmd/controld/task/cache_attrset.go:62` |
+| `DEFAULT_EXPIRATION_MINUTES` |  | `cmd/controld/task/cache_attrset.go:66` |
 | `DEFAULT_SLOT_STATUS` | `READY` | `cmd/controld/config/config.go:57` |
-| `EVENT_MODE` |  | `cmd/controld/grpc/event.go:19` |
-| `EVENT_POOL_SIZE` |  | `cmd/controld/grpc/event.go:103` |
-| `GRPC_TLS_ENABLED` |  | `cmd/controld/main.go:84` |
+| `GRPC_TLS_ENABLED` |  | `cmd/controld/main.go:83` |
 | `INITIAL_SLOT_STATUS` | `READY` | `cmd/controld/config/config.go:58` |
 | `LOG_LEVEL` | `info` | `cmd/controld/grpc/app_env_vol.go:34`, `cmd/controld/config/config.go:41`, `cmd/controld/task/init.go:14` |
-| `MAX_GRPC_STREAMS` |  | `cmd/controld/main.go:75` |
+| `MAX_GRPC_STREAMS` |  | `cmd/controld/main.go:74` |
 | `MY_APP_CLUSTER` |  | `cmd/controld/config/config.go:51` |
 | `MY_CODE_PATH` |  | `cmd/controld/config/config.go:53` |
 | `MY_IMAGE_NAME` |  | `cmd/controld/config/config.go:52` |
 | `MY_SLOT_REGEX` |  | `cmd/controld/config/config.go:54` |
-| `PG_BATCH_SIZE` |  | `cmd/controld/grpc/event.go:121` |
-| `PORT` |  | `cmd/controld/main.go:146` |
+| `PORT` |  | `cmd/controld/main.go:140` |
 | `SEMAPHORE_AUTO_CREATE` |  | `cmd/controld/grpc/coordination_service.go:388` |
 | `TASK_POOL_SIZE` |  | `cmd/controld/task/task.go:76` |
 
@@ -104,8 +102,6 @@
 | `PGURL` |  | `cmd/cli/init.go:75` |
 | `PLAT_MODULE_NAME` |  | `cmd/cli/vtask/vtask.go:442`, `cmd/cli/vtask/vtask.go:462`, `cmd/cli/task/task.go:84` … (+1) |
 | `SEMAPHORE_AUTO_CREATE` |  | `cmd/cli/semaphore/semaphore.go:378` |
-| `SLOT_ID` |  | `cmd/cli/event.go:34` |
-| `TASK_ID` |  | `cmd/cli/event.go:29` |
 | `USER` |  | `cmd/cli/cluster/init_local.go:73` |
 | `WORK_DIR` | `/work` | `cmd/cli/vtask/vtask.go:463`, `cmd/cli/task/task.go:175` |
 

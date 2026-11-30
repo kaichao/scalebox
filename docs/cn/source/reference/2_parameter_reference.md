@@ -24,6 +24,9 @@
 |---|---|
 | `slot_max_tasks` | slot 生命周期内累计执行 task 数上限（成败都算），达到后 slot 优雅退出并置 READY；0 表示不限；`slot_options` 含 `always_running` 的 slot 忽略此参数 |
 | `slot_start_batch_size` | 每模块每节点每轮批量启动的 slot 数（controld 每轮 `GetSlotList` 置为 STARTING 的上限）。缺省 1（保持原行为），非法值/0 按 1 处理，上限 100。仅加快启动投放；同一节点上的 slot 仍由 actuator 串行启动 |
+| `node_progress_gap` | 按 host 短名前缀正则分组的进度差流控：`{"[a-z][0-9][0-9]":3}`。key 自动加锚点，不能含 `^`/`$`/捕获组；value 为正整数 |
+| `node_dispatch` | `local`（缺省）/ `assist`。`assist` 为组内代跑：快节点领先组内最慢节点 `node_progress_gap` 个任务后，每轮代跑最慢节点 1 个任务；要求 `task_dist_mode=HOST-BOUND`、`node_progress_gap`、`node_data_header` |
+| `node_data_header` | 代跑的数据前提 header 名（如 `_global_input`）。平台只把该 header 非空的 task 放给其他节点；被代跑的 task 注入 `SLOT_ROLE=group`。全局槽 `host:count:*` 同样依赖它 |
 
 ### 2.1.4 task-headers标准参数表
 
@@ -68,7 +71,7 @@ task header 的名称、写入方、传播规则与转义以
 | ------------ | --------------------------------------- |
 | reg_time     | 注册时间                                 |
 | last_access  | 最后访问时间                              |
-| group_prefix | slot的分组前缀，在HOST-BOUND模块中的分组slot |
+| group_prefix | slot 的分组标记；`*` 表示全局槽（跨组代跑）。非 `*` 的旧组槽前缀已不再支持 |
 
 `slot get-parameter` 未设置时返回空字符串；`set-parameter` 的值以字符串存入 `t_slot.parameters`，可用于 slot 启动命令表达式 `((@p:...))`。
 

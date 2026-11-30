@@ -4,7 +4,7 @@
 > 来源：`app-fxcorr` 38 条 + `app-mwa` 35 条实战实证（完整清单见 `docs/feature-inventory.md` 附录 A/C），按 `_template-invariant.md` 模板蒸馏。
 > 置信度：**已交叉验证** = 两个应用或应用+官方文档同时出现；**单项目来源** = 仅一个应用/一次实验实证。
 
-## TL;DR（25 条）
+## TL;DR（26 条）
 
 1. 建 app 即快照：改 env/镜像/slots/code_path/run.sh 后必须重建 app。
 2. 未定义的 `${VAR}` 会保留字面量：每个变量显式定义（空值也写）。
@@ -31,6 +31,7 @@
 23. wait-queue 的 `vtask_size` **必须 ≥ 它的 slot 数**（并发 bind 准入，经验值 = 全部空额）；不够会超卖、扣成负数卡死（INV-23）。
 24. 短任务回流会压死主路由，**加 router 实例解决不了**（同一来源只能单实例）：只能在算法侧把 N 个短任务聚合成 1 个粗粒度任务，用 `sink_modules` 直连下游（INV-24）。
 25. 空闲预算是**最后一批 task 之后**的预算：非空 task 批次会重置；非正整数/非法值回落 100；`always_running` 豁免（INV-25）。
+26. 代跑（assist/全局槽）的数据前提由应用负责：任务必须带 `node_data_header` 声明的非空 header；代跑产物留在执行节点本地，下游必须跟到执行节点（`to_ip`），且该节点要有下游槽（INV-26）。
 
 ---
 
@@ -325,6 +326,24 @@
 - **置信度**：源码 + 2026-11-22 bio 实测（`max_idle_polls=3600`、`poll_interval_seconds=1`；最后 task 后约 60 分钟退出，`SLOT_COMPLETE` 含 idle timeout）。
 - **适用范围**：所有非 `always_running` 的 slot；`host OFF` 的退出优先走 `slot_action=stop`，不要用本预算估算下线时间。
 - **一句话**：`max_idle_polls` 是“闲下来之后还能等多久”，不是 slot 的总寿命。
+
+---
+
+### INV-26 代跑的数据前提与下游本地性
+
+- **现象**：配了 `node_dispatch: assist` 但快节点从不代跑；或代跑后下游模块在第二跳卡住。
+- **规则**：
+  1. `assist` 需要 `task_dist_mode=HOST-BOUND` + `node_progress_gap` + `node_data_header` 三者齐全（创建/更新时校验）；全局槽 `host:count:*` 同样要求后两者；
+  2. 任务必须带 `node_data_header` 声明的 header 且非空，平台才允许跨节点领取；header 指向的全局副本由应用生产与清理，平台不校验副本是否存在；
+  3. 被代跑的 task 由 agent 注入 `SLOT_ROLE=group`，模块脚本据此改读全局副本；
+  4. 代跑产物写在执行节点本地存储，下游必须通过路由（如 `to_ip`）跟到执行节点消费；因此**代跑节点必须配置下游模块的槽**（含全局节点）；
+  5. 全局槽不领本机任务，只从所有组中进度最小的 host 领 1 个/轮。
+- **为什么**：平台只做派发与记账，数据本地性是应用自己的设计（例如 beam-form 的 1ch 全程本地、fits-redist 按 pointing 走网络）。
+- **反例/后果**：只开 assist 不产 header → 静默不代跑；全局节点只配 beam-make 槽不配 down-sample/fits-redist 槽 → 代跑任务在第二跳悬挂；重试换机后旧节点残片无人清理。
+- **源码指针**：`cmd/controld/task/get.go`（`getNodeDispatchRows`/`planNodeDispatch`）、`cmd/controld/grpc/app_node_dispatch.go`（参数校验）、`cmd/agent/run.go`（`SLOT_ROLE` 注入）、可运行模板 `examples/group-assist/`。
+- **置信度**：源码 + 2026-11-30 bio inline 实测（组内代跑 11/39、全局槽跨组代跑 19/40）。
+- **适用范围**：打开 `node_dispatch: assist` 或使用 `host:count:*` 全局槽的应用。
+- **一句话**：代跑不是"平台帮你搬数据"——输入副本、下游落点、残片清理都由应用保证。
 
 ---
 

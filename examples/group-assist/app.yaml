@@ -1,0 +1,170 @@
+# group-assist：组内代跑（assist）+ 全局节点 + 本地跟随链 的应用模板
+#
+# 拓扑（bio inline）：
+#   组 n0：n0-0, n0-1        组 n1：n1-0, n1-1        全局节点：h0
+#
+# 每个编号任务的流水线：
+#   入口 → wait-queue → vtask-head → prepare → compute → post → ship → collect → vtask-tail
+#   prepare  在组内某节点生成"本地副本"，同时把全局副本路径写进 _global_input
+#   compute  模拟耗时计算；是代跑对象（组内快节点代跑慢节点，h0 全局槽跨组代跑）
+#   post     跟随 compute 的执行节点（本机后处理，类比 down-sample）
+#   ship     跟随 post 的执行节点（把结果写入共享 staging，类比 fits-redist 的交付）
+#   collect  落在组内指定节点（n0-0 / n1-0，类比 fits-merge）
+name: group-assist
+cluster: ${CLUSTER}
+parameters:
+  main_router: main-router
+
+modules:
+  # 入口与阶段路由：未声明 sink 的模块默认 sink 都是 main-router，
+  # 所以它能看到所有 task 的完成消息，按 from_module 决定下一跳。
+  main-router:
+    base_image: scalebox.net/platform/agent:latest
+    arguments:
+      code_path: ${PWD}/main-router
+      poll_interval_seconds: 1
+      max_idle_polls: 3600
+    environments:
+      - GLOBAL_ROOT=${GLOBAL_ROOT}
+      - NODES_PER_GROUP=${NODES_PER_GROUP}
+    slots:
+      - ${CONTROL_NODE}:8
+
+  # 标准模块：vtask 准入闸门 + 资源绑定（无需写脚本）
+  wait-queue:
+    base_image: scalebox.net/platform/wait-queue
+    arguments:
+      poll_interval_seconds: 1
+      max_idle_polls: 3600
+    parameters:
+      vtask_size: ${WQ_VTS}
+      task_batch_size: ${WQ_BATCH}
+      slot_start_batch_size: ${WQ_SLOTS}
+    environments:
+      - VTASK_MODE=GROUP-BOUND
+    slots:
+      - ${CONTROL_NODE}:${WQ_SLOTS}
+
+  # vtask 根：每个 slot 锚定一个组（组号 = slot 的 seq）
+  vtask-head:
+    arguments:
+      slot_options: reserved_on_exit
+      poll_interval_seconds: 1
+      max_idle_polls: 3600
+    parameters:
+      task_dist_mode: SLOT-BOUND
+      vtask_role: head
+      vtask_size: ${HEAD_VTS}
+    slots:
+      - ${HEAD_SLOTS}
+
+  # 1/5 准备：全局输入 → 本机副本
+  prepare:
+    base_image: scalebox.net/platform/agent:latest
+    arguments:
+      code_path: ${PWD}/prepare
+      slot_options: always_running
+      poll_interval_seconds: 1
+      max_idle_polls: 3600
+    parameters:
+      task_dist_mode: HOST-BOUND
+      vtask_role: core
+    environments:
+      - GLOBAL_ROOT=${GLOBAL_ROOT}
+      - LOCAL_ROOT=${LOCAL_ROOT}
+    volumes:
+      - ${GLOBAL_ROOT}:${GLOBAL_ROOT}
+    slots:
+      - ${CORE_SLOTS}
+
+  # 2/5 计算：代跑对象
+  #   node_dispatch=assist：快节点领先组内最慢节点 gap 个任务后，代跑最慢节点的任务
+  #   node_data_header：代跑的前提——任务带全局副本 header 才能被跨节点领取
+  compute:
+    base_image: scalebox.net/platform/agent:latest
+    arguments:
+      code_path: ${PWD}/compute
+      slot_options: always_running
+      poll_interval_seconds: 1
+      max_idle_polls: 3600
+    parameters:
+      task_dist_mode: HOST-BOUND
+      vtask_role: core
+      node_dispatch: ${NODE_DISPATCH}
+      node_data_header: _global_input
+      node_progress_gap: '{"n[01]":2}'
+    environments:
+      - GLOBAL_ROOT=${GLOBAL_ROOT}
+      - LOCAL_ROOT=${LOCAL_ROOT}
+      - SLOW_HOSTS=${SLOW_HOSTS}
+    volumes:
+      - ${GLOBAL_ROOT}:${GLOBAL_ROOT}
+    slots:
+      - ${COMPUTE_SLOTS}
+      - ${SLOW_COMPUTE_SLOTS}
+      - ${GLOBAL_SLOTS}
+
+  # 3/5 后处理：跟随 compute 的执行节点（类比 down-sample）
+  #   注意：全局节点上也要有槽，否则代跑到 h0 的任务在第二跳无人处理
+  post:
+    base_image: scalebox.net/platform/agent:latest
+    arguments:
+      code_path: ${PWD}/post
+      slot_options: always_running
+      poll_interval_seconds: 1
+      max_idle_polls: 3600
+    parameters:
+      task_dist_mode: HOST-BOUND
+      vtask_role: core
+    environments:
+      - LOCAL_ROOT=${LOCAL_ROOT}
+    slots:
+      - ${CORE_SLOTS}
+      - ${GLOBAL_NODES}:1
+
+  # 4/5 交付：跟随 post 的执行节点，把结果写入共享 staging（类比 fits-redist）
+  ship:
+    base_image: scalebox.net/platform/agent:latest
+    arguments:
+      code_path: ${PWD}/ship
+      slot_options: always_running
+      poll_interval_seconds: 1
+      max_idle_polls: 3600
+    parameters:
+      task_dist_mode: HOST-BOUND
+      vtask_role: core
+    environments:
+      - GLOBAL_ROOT=${GLOBAL_ROOT}
+      - LOCAL_ROOT=${LOCAL_ROOT}
+    volumes:
+      - ${GLOBAL_ROOT}:${GLOBAL_ROOT}
+    slots:
+      - ${CORE_SLOTS}
+      - ${GLOBAL_NODES}:1
+
+  # 5/5 汇总：落在组内指定节点（n0-0 / n1-0），类比 fits-merge
+  collect:
+    base_image: scalebox.net/platform/agent:latest
+    arguments:
+      code_path: ${PWD}/collect
+      slot_options: always_running
+      poll_interval_seconds: 1
+      max_idle_polls: 3600
+    parameters:
+      task_dist_mode: HOST-BOUND
+      vtask_role: core
+    environments:
+      - GLOBAL_ROOT=${GLOBAL_ROOT}
+    volumes:
+      - ${GLOBAL_ROOT}:${GLOBAL_ROOT}
+    slots:
+      - ${COLLECT_SLOTS}
+
+  # 完结标记：controld 在 tail 完成时自动归还 vtask 额度
+  vtask-tail:
+    arguments:
+      slot_options: slot_on_head
+      poll_interval_seconds: 1
+      max_idle_polls: 3600
+    parameters:
+      vtask_role: tail
