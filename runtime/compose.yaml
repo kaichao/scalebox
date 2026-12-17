@@ -19,13 +19,13 @@ services:
       - PGHOST=${PGHOST}
       - PGPORT=${PGPORT}
       - PGPASS=${PGPASS:-${POSTGRES_PASSWORD}}
+      - TZ=UTC
+      - PGTZ=UTC
       - LOG_LEVEL=WARN
       - TASK_POOL_BATCH_WRITE=yes
     user: root
     cap_add:
       - SYS_NICE
-    volumes:
-      - /etc/localtime:/etc/localtime:ro
     healthcheck:
       test: ["CMD", "grpc_health_probe", "-addr=localhost:50051"]
       interval: 10s
@@ -65,6 +65,8 @@ services:
       - PGHOST=${PGHOST}
       - PGPORT=${PGPORT}
       - PGPASS=${PGPASS:-${POSTGRES_PASSWORD}}
+      - TZ=UTC
+      - PGTZ=UTC
       - LOG_LEVEL=WARN
       # - LOCAL_ADDR=${LOCAL_ADDR}
       - SLOT_POLL_INTERVAL_SECONDS=5
@@ -79,8 +81,6 @@ services:
     #   update default route, for CentOS8
       - NET_ADMIN
       - SYS_NICE
-    volumes:
-      - /etc/localtime:/etc/localtime:ro
     depends_on:
       controld:
         condition: service_healthy
@@ -92,8 +92,8 @@ services:
     # Set postgresql max connections at runtime
     # command: postgres -c 'max_connections=800'
     environment:
-#      - TZ='GMT-8'
-#      - PGTZ='GMT-8'
+      - TZ=UTC
+      - PGTZ=UTC
       - AUTH_MODE=password
       - POSTGRES_DB=${POSTGRES_DB}
       - POSTGRES_USER=${POSTGRES_USER}
@@ -102,7 +102,6 @@ services:
 #      - /etc/scalebox/my-postgresql.conf:/etc/scalebox/my-postgresql.conf:ro
       - pgdata:/var/lib/postgresql
 #      - /opt/docker-volumes/pgdata:/var/lib/postgresql
-      - /etc/localtime:/etc/localtime:ro
     shm_size: 8g
     ports:
       - 5432:5432
