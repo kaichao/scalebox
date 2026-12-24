@@ -31,4 +31,6 @@ vtask 管道的标准 wait-queue 模块：slot 级准入闸门（check.sh，ACTI
 ## node-agent
 计算节点上的模块，执行计算节点相关管理。
 
-## cluster-head
+## qsync
+基于 qsync 的高吞吐、可断点续传文件传输模块（LOCAL -> SSH）。
+

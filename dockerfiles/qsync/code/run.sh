@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+
+set -e
+
+source /usr/local/lib/scalebox/functions.sh
+source /app/share/bin/transfer.sh
+
+# Support singularity
+[[ ! $WORK_DIR ]] && { echo "[ERROR] WORK_DIR is null, Check the permissions of the directory /tmp/scalebox." >&2; exit 110; }
+echo "[DEBUG] WORK_DIR:${WORK_DIR}:" >> ${WORK_DIR}/auxout.txt
+cd "${WORK_DIR}"
+
+source_url=$(scalebox::task_header "$2" "source_url")
+target_url=$(scalebox::task_header "$2" "target_url")
+keep_source=$(scalebox::task_header "$2" "keep_source")
+
+if [ -z "$SOURCE_MODE" ]; then
+    source_mode=$(url::mode "$source_url")
+else
+    source_mode="$SOURCE_MODE"
+fi
+
+if [ -z "$TARGET_MODE" ]; then
+    target_mode=$(url::mode "$target_url")
+else
+    target_mode="$TARGET_MODE"
+fi
+
+# 如果source_url/target_url/source_mode/target_mode任意一个为空，则输入错误，退出码120
+if [ -z "$source_url" ] || [ -z "$target_url" ] || [ -z "$source_mode" ] || [ -z "$target_mode" ]; then
+    echo "[ERROR] Invalid input: source_url, target_url, source_mode, or target_mode is empty." >&2
+    exit 120
+fi
+
+echo "[DEBUG]source_url:$source_url,target_url:$target_url,task-body:$1" >> ${WORK_DIR}/auxout.txt
+echo "[DEBUG]source_mode:$source_mode,target_mode:$target_mode" >> ${WORK_DIR}/auxout.txt
+
+date +%Y-%m-%dT%H:%M:%S.%6N > timestamps.txt
+
+dispatch_func="transfer_${source_mode}_${target_mode}"
+if declare -f "$dispatch_func" > /dev/null 2>&1; then
+    "$dispatch_func" "$1" "$2"
+else
+    echo "[ERROR] Unsupported mode: ${source_mode} -> ${target_mode}" >&2
+    exit 40
+fi
+
+date +%Y-%m-%dT%H:%M:%S.%6N >> "${WORK_DIR}/timestamps.txt"
+
+if [ -n "$SINK_MODULE" ]; then
+    echo "$1" > ${WORK_DIR}/sink-tasks.txt
+fi
+
+exit 0
