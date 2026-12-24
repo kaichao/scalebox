@@ -1,0 +1,25 @@
+name: node-agent.test
+cluster: ${CLUSTER}
+parameters:
+  initial_status: RUNNING
+
+jobs:
+  node-agent:
+    base_image: ${IMAGE_NODE_AGENT}
+    arguments:
+      max_sleep_count: ${MAX_SLEEP_COUNT}
+      slot_options: reserved_on_exit,disable_data_mapping,slot_on_head
+      local_ip_index: 1
+    parameters:
+      start_message: ${START_MESSAGE}
+    environments:
+      - MAX_SLEEP_COUNT=${MAX_SLEEP_COUNT}
+    paths:
+      - /etc/singularity:/etc/singularity
+    hosts:
+      - ${HOSTS}:1
+    sink_jobs:
+      - next-job
+
+  next-job:
+    base_image: scalebox.net/platform/agent:latest
