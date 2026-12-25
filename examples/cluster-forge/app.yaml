@@ -1,0 +1,50 @@
+name: cluster-forge
+cluster: ${CLUSTER}
+parameters:
+  is_cluster_admin: yes
+  main_router: main-router
+
+modules:
+  main-router:
+    base_image: scalebox.net/platform/forge-router:latest
+    arguments:
+      slot_options: reserved_on_exit,disable_data_mapping,slot_on_head,always_running
+      poll_interval_seconds: 5
+      max_idle_polls: 3600
+    environments:
+      - CLUSTER=${CLUSTER}
+      - LOCAL_IP_INDEX=2
+      - TRACE_EXECUTOR=yes
+      - PARTITION=${PARTITION}
+      - TIME_LIMIT=${TIME_LIMIT}
+      - SLURM_HOST=${SLURM_HOST}
+      - SLURM_PORT=${SLURM_PORT}
+      - SLURM_USER=${SLURM_USER}
+      - SLURM_BIN_DIR=${SLURM_BIN_DIR}
+      - SLURM_SBATCH_OPTIONS=${SLURM_SBATCH_OPTIONS}
+      - SLURM_SSH_TIMEOUT_SECONDS=${SLURM_SSH_TIMEOUT_SECONDS}
+      # 无 Slurm 作业信息时的兼容分组前缀（如 n:24 取 n）
+      - HOSTS_ALLOC=${HOSTS_ALLOC}
+      - PGPASS=${PGPASS}
+    sink_modules:
+      - node-agent
+
+  node-agent:
+    base_image: ${IMAGE_NODE_AGENT}
+    arguments:
+      poll_interval_seconds: 300
+      max_idle_polls: 2880
+      slot_options: disable_data_mapping,tmpfs_workdir,always_running
+      local_ip_index: 1
+    parameters:
+      task_dist_mode: HOST-BOUND
+    volumes:
+      - /public/software:/public/software
+      - /opt:/opt
+    environments:
+      # 10-day (node-agent 的 MAX_SLEEP_COUNT 环境变量)
+      - MAX_SLEEP_COUNT=2880
+      - ENABLE_TEMP_CLEAN=yes
+      - ENABLE_SSHD0=yes
+      # setup.sh 中的 scalebox task add 直接投递到 controld（SINK_MODULE 自动为 main-router）
+      - DIRECT_WRITE_IN_AGENT=true
