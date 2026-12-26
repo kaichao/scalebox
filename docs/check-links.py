@@ -23,6 +23,7 @@ AGENT_PATHS = [
     REPO_ROOT / "README.md",
     REPO_ROOT / "features",
     REPO_ROOT / "docs" / "agents",
+    REPO_ROOT / "docs" / "guides",
     REPO_ROOT / "docs" / "reference",
 ]
 
