@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: docker2sif <docker-image-name|image-archive.tar> <sif-image-name>
+
+Convert a Docker image (or a `docker save` tar archive) to a Singularity SIF file.
+
+Environment:
+  SINGULARITY_TOOL_IMAGE  Singularity tool image (default: singularity:3.8.7)
+EOF
+}
+
+if [[ $# -ne 2 ]]; then
+    usage >&2
+    exit 1
+fi
+
+INPUT="$1"
+SIF_IMAGE="$2"
+TOOL_IMAGE="${SINGULARITY_TOOL_IMAGE:-singularity:3.8.7}"
+
+command -v docker >/dev/null 2>&1 || {
+    echo "ERROR: docker is not installed or not in PATH" >&2
+    exit 1
+}
+
+if ! docker image inspect "$TOOL_IMAGE" >/dev/null 2>&1; then
+    echo "ERROR: tool image not found: ${TOOL_IMAGE}" >&2
+    echo "       Run 'make build' in this directory, or set SINGULARITY_TOOL_IMAGE." >&2
+    exit 1
+fi
+
+SIF_NAME="$(basename "$SIF_IMAGE")"
+SIF_DIR="$(dirname "$SIF_IMAGE")"
+if [[ -z "$SIF_NAME" || "$SIF_NAME" == "." || "$SIF_NAME" == ".." ]]; then
+    echo "ERROR: invalid SIF output path: ${SIF_IMAGE}" >&2
+    exit 1
+fi
+mkdir -p "$SIF_DIR"
+SIF_DIR="$(cd "$SIF_DIR" && pwd)"
+SIF_PATH="${SIF_DIR}/${SIF_NAME}"
+
+TMP_DIR=""
+cleanup() {
+    if [[ -n "$TMP_DIR" ]]; then
+        rm -rf "$TMP_DIR"
+    fi
+}
+trap cleanup EXIT
+
+if [[ -d "$INPUT" ]]; then
+    echo "ERROR: input is a directory, expected a Docker image name or tar archive: ${INPUT}" >&2
+    exit 1
+elif [[ -f "$INPUT" ]]; then
+    echo "[1/3] Using Docker image archive: ${INPUT}"
+    WORK_DIR="$(cd "$(dirname "$INPUT")" && pwd)"
+    TAR_NAME="$(basename "$INPUT")"
+elif [[ "$INPUT" == *.tar ]]; then
+    echo "ERROR: Docker image archive not found: ${INPUT}" >&2
+    exit 1
+else
+    echo "[1/3] Exporting Docker image: ${INPUT}"
+    if ! docker image inspect "$INPUT" >/dev/null 2>&1; then
+        echo "ERROR: Docker image not found locally: ${INPUT}" >&2
+        echo "       Pull/build it first, or pass a 'docker save' tar archive." >&2
+        exit 1
+    fi
+    TMP_DIR="$(mktemp -d)"
+    docker save -o "${TMP_DIR}/image.tar" "$INPUT"
+    WORK_DIR="$TMP_DIR"
+    TAR_NAME="image.tar"
+fi
+
+echo "[2/3] Converting to Singularity image: ${SIF_PATH}"
+if ! docker run --rm --privileged \
+    -v "${WORK_DIR}:/work:ro" \
+    -v "${SIF_DIR}:/output" \
+    "$TOOL_IMAGE" \
+    build -F "/output/${SIF_NAME}" \
+    "docker-archive:///work/${TAR_NAME}"; then
+    echo "ERROR: singularity build failed" >&2
+    exit 1
+fi
+
+if [[ ! -s "$SIF_PATH" ]]; then
+    echo "ERROR: SIF output was not created: ${SIF_PATH}" >&2
+    exit 1
+fi
+
+echo "[3/3] Conversion completed:"
+ls -lh "$SIF_PATH"
