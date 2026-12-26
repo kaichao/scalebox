@@ -43,19 +43,27 @@ scalebox
 ├── run                    start an app (create App + send initial messages)
 ├── cluster                cluster management
 │   ├── list               list clusters
+│   ├── status             show cluster status
 │   ├── create             create a cluster
-│   ├── show               view cluster details
+│   ├── delete             delete a cluster
+│   ├── update             update cluster label/comment/backend defaults
 │   ├── set-status         set cluster status
-│   ├── get-parameter      get cluster parameters
-│   ├── allocate           allocate cluster resources
-│   └── release            release cluster resources
+│   ├── get-parameter      get a cluster parameter
+│   ├── set-parameter      set/remove a cluster parameter
+│   ├── allocate           allocate dynamic hosts
+│   ├── release            release dynamic hosts (host, group, or all)
+│   └── renew              renew dynamic hosts (rolling update)
 ├── host                   host management
 │   ├── list               list hosts
-│   ├── create             add a host
 │   ├── show               view host details
+│   ├── new                add a static host
 │   ├── set-status         set host status
-│   ├── delete             delete a host
-│   └── renew              renew a host
+│   ├── drain              mark a host as DRAINING
+│   ├── undrain            return a DRAINING host to ON
+│   ├── delete             delete a static host
+│   ├── renew              renew a dynamic host
+│   ├── collect-metrics    request on-demand node metrics collection
+│   └── report-status      report node services/metrics snapshot
 ├── slot                   slot management
 │   ├── list               list slots
 │   ├── add                add slots
@@ -137,100 +145,86 @@ scalebox
 
 ## 1.3 cluster Subcommands
 
-### 1.3.1 cluster list
+Cluster management commands. Full commands and flags are in the generated [CLI reference](https://github.com/kaichao/scalebox/blob/dev/docs/reference/cli.md); see Operations → Cluster Management for semantics.
 
-List all clusters.
+### 1.3.1 cluster list / status
 
 ```bash
 scalebox cluster list
+scalebox cluster status <name>              # positional or --cluster=<name>
 ```
 
-### 1.3.2 cluster show
+`cluster status` shows backend defaults, admin_app, host counts, and an allocations summary.
 
-View the details of a specified cluster.
+### 1.3.2 create / delete / update / parameters / status
 
 ```bash
-scalebox cluster show <cluster-name>
+scalebox cluster create <cluster.yaml>      # create from YAML (${VAR} rendered server-side)
+scalebox cluster delete <name> [--yes]      # detach Apps/Modules and delete hosts
+scalebox cluster set-status <name> <ON|OFF|ERROR>
+
+scalebox cluster update --cluster=<name> [--label <label>] [--comment <comment>] \
+  [--partition <p>] [--account <a>] [--time-limit <t>] [--cpu-only yes|no] \
+  [--min-tmp-gb <n>] [--group-index-width <n>] [--node-index-width <n>]
+
+scalebox cluster get-parameter --cluster=<name> <key>
+scalebox cluster set-parameter --cluster=<name> <key> [value]   # empty value removes key
 ```
 
-### 1.3.3 cluster create
+`cluster update` changes only explicitly given fields; name, type, grpc_server, status, and backend type/image are not editable.
 
-Create a new cluster.
+### 1.3.3 allocate / release / renew
 
 ```bash
-scalebox cluster create --name my-cluster --grpc-server 10.0.0.1:50051
+# group-spec format: <prefix>:<group_size>:<num_groups>
+scalebox cluster allocate --cluster=<name> --group-spec d:4:2
+scalebox cluster allocate --cluster=<name> --group-spec d:1:1   # single-node group
+# optional overrides: --partition / --account / --time-limit / --cpu-only / --min-tmp-gb
+
+# release takes a single target (three granularities)
+scalebox cluster release --cluster=<name>                    # all dynamic hosts (confirm; non-TTY needs --yes)
+scalebox cluster release --cluster=<name> d00-01.<cluster>   # single host: set OFF, no scancel
+scalebox cluster release --cluster=<name> d00                # group: OFF + released + scancel
+
+# renew a whole group (release then reallocate the same group; positional group, empty = all)
+scalebox cluster renew --cluster=<name> [group]
 ```
 
-### 1.3.4 cluster set-status
-
-Set cluster status.
-
-```bash
-scalebox cluster set-status <cluster-name> ON
-```
-
-### 1.3.5 cluster get-parameter
-
-Get cluster parameters.
-
-```bash
-scalebox cluster get-parameter <cluster-name> <param-name>
-```
-
-### 1.3.6 cluster allocate / release
-
-Allocation and release of dynamic cluster resources.
-
-```bash
-scalebox cluster allocate --cluster my-cluster --num-hosts 4
-scalebox cluster release --cluster my-cluster
-```
+- `allocate` requires the cluster to have a `backend` and an `admin_app` (cluster-admin App).
+- Single-host release does not submit a main-router task: the host is set OFF and active slots are reset; node-agent exits after its next heartbeat/poll. A single-node job ends naturally while a multi-node job stays RUNNING. Group/all release cancels the group job and any `host renew` replacement jobs through main-router.
+- `--group-name` and `--all` are deprecated compatibility flags; use positional targets and `--yes` in new scripts.
 
 ## 1.4 host Subcommands
 
-Host (compute node) management.
-
-### 1.4.1 host list
-
-List all hosts.
+### 1.4.1 host list / show
 
 ```bash
-scalebox host list
-scalebox host list --cluster my-cluster
+scalebox host list [--cluster=<name>] [--status=<state>] [--prefix=<prefix> | --group=<group>] [--no-head]
+scalebox host show <hostname>               # includes parameters and services/metrics snapshots
 ```
 
-### 1.4.2 host show
+The `--cluster` default resolves from the hostname suffix, then `CLUSTER` / `MY_APP_CLUSTER` (`host new` falls back to `local`). `host status` remains a hidden alias for `host list --prefix`.
 
-View host details.
+### 1.4.2 new / set-status / delete / drain / undrain
 
 ```bash
-scalebox host show <hostname>
+scalebox host new <hostname> --ip-addr=<ip> [--cluster=<name>] [--uname=<user>] [--port=<port>]
+scalebox host set-status <hostname> <ON|DRAINING|OFF|ERROR|PENDING|EXPIRED>
+scalebox host drain <hostname>              # ON -> DRAINING
+scalebox host undrain <hostname>            # DRAINING -> ON
+scalebox host delete <hostname>             # static, non-HEAD, no active slots only
 ```
 
-### 1.4.3 host create
+`host delete` and `host set-status` still accept the legacy `--id` form; positional arguments are preferred.
 
-Add a new host.
+### 1.4.3 renew / collect-metrics / report-status
 
 ```bash
-scalebox host create --hostname n0 --ip-addr 10.0.6.101 --cluster my-cluster
+scalebox host renew <hostname>              # renew a single dynamic host
+scalebox host collect-metrics <hostname>    # submit an asynchronous collect-metrics task
 ```
 
-### 1.4.4 host set-status
-
-Set host status.
-
-```bash
-scalebox host set-status <hostname> READY
-```
-
-### 1.4.5 host delete / renew
-
-Delete a host or renew a dynamic host.
-
-```bash
-scalebox host delete <hostname>
-scalebox host renew <hostname>
-```
+`host report-status` is used by node-agent to report service/metric snapshots and normally does not need to be run manually.
 
 ## 1.5 slot Subcommands
 

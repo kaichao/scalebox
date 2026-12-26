@@ -4,8 +4,8 @@
 
 ## 当前状态
 
-- **已在 p419 实测通过**：应用创建与 `admin_app` 绑定、`allocate` 提交 Slurm 作业、node-agent 启动回调 `slot-on`、正式 hostname / slot 关联、节点参数写入 `t_host.parameters`。
-- **已实现、待真实环境验证**：`renew`（单节点续期）、`release`（main-router `scancel`）、`slot-off`（空操作）、一次申请多个分组。
+- **已在 p419 实测通过（2026-12-26）**：应用创建与 `admin_app` 绑定、`allocate`（单组/多组）、`release`（group/host 级；释放组会执行 `scancel`，单节点释放由 host OFF 驱动 node-agent 心跳退出）、`host renew`、`cluster renew`、node-agent 启动回调 `slot-on`、正式 hostname / slot 关联、节点参数写入 `t_host.parameters`、节点服务/指标周期上报与按需 `collect-metrics`。
+- **已实现、待真实环境验证**：`slot-off`（空操作）、`release --all` / `renew --all`（共享 p419 上存在其他在用分组，未执行破坏性全量释放/续期）。
 - **尚未实现**：Slurm 以外的调度后端；扩展接口见 [main-router/README.md](main-router/README.md#七后端扩展)。
 
 ## 一、组成
@@ -13,7 +13,7 @@
 - `main-router`（镜像 `scalebox.net/platform/forge-router:latest`）：本应用的主路由，处理 `allocate` / `renew` / `release` / `slot-on` / `slot-off` 任务；
 - `node-agent`（镜像 `scalebox.net/platform/node-agent:latest`，源码在 [dockerfiles/node-agent](../../dockerfiles/node-agent/)）：部署到每个动态计算节点，负责注册 host/slot、接收节点级任务，并在节点上拉起节点级服务：`sshd0`（宿主机 scalebox 专用 sshd，端口 50022）与 `data-server`（qsync 常驻 server，控制 socket `/tmp/scalebox/qsync.sock`）。镜像内置 qsync 静态二进制（默认 `v0.9.0`），节点启动后 data-server 随 node-agent 常驻运行。
 
-`app.yaml` 中声明 `is_cluster_admin: yes` 与 `main_router: main-router`；创建应用时控制面会把目标集群置为 `OFF` 并记录 `t_cluster.admin_app`。之后 go-scalebox 的 `scalebox cluster allocate`、`scalebox cluster renew`、`scalebox host renew`、`scalebox cluster release` 会通过 `APP_ID` 将任务投递到本应用的 `main-router`。`cluster release` 由 go-scalebox 先把目标动态 host 置为 `OFF`（group/all 同时把 allocation 标记为 `released` 并记录 `release_task_id`）：group/all 再提交 `action=release` 任务由 `main-router` 取消对应的 Slurm 作业；host 级不发任务、不 `scancel`，由 host OFF 让 node-agent 心跳后自行退出。任务提交失败不阻断 host 置 OFF。
+`app.yaml` 中声明 `is_cluster_admin: yes` 与 `main_router: main-router`；创建应用时控制面会把目标集群置为 `OFF` 并记录 `t_cluster.admin_app`。之后 go-scalebox 的 `scalebox cluster allocate`、`scalebox cluster renew`、`scalebox host renew`、`scalebox cluster release` 会通过 `APP_ID` 将任务投递到本应用的 `main-router`。`cluster release` 由 go-scalebox 先把目标动态 host 置为 `OFF`（group/all 同时把 allocation 标记为 `released` 并记录 `release_task_id`）：group/all 再提交 `action=release` 任务由 `main-router` 取消对应的 Slurm 作业（组作业名及组内主机名对应的续期替换作业）；host 级不发任务、不 `scancel`，由 host OFF 让 node-agent 心跳后自行退出。任务提交失败不阻断 host 置 OFF。
 
 ## 二、构建与部署
 
@@ -89,8 +89,8 @@ scalebox run --env-file=p419.env --app-file=app.yaml < /dev/null
    ```
 
 4. 节点上的 node-agent 启动后，`setup.sh` 发送 `action=slot-on` 任务；`main-router` 解析 Slurm 作业名并分配正式主机名 `t02-00`、`t02-01` …（带 `.<cluster>` 后缀），通过事务回写 `t_host` 并把它设为 `ON`；同时把 `extra_headers` 展开后的分区/DCU/磁盘空间信息写入 `t_host.parameters`；
-5. 释放节点组：`scalebox cluster release --cluster=p419 t02`（或 `--cluster=p419 --yes` 释放全部）；`main-router` 收到 `action=release` 后对组名执行 `scancel`；
-6. 单节点续期：`scalebox host renew t02-01.p419`；`main-router` 按原分组参数提交 1 节点替换作业（job-name 为短主机名 `t02-01`），新节点回调时复用原正式主机名与 `t_host` 行。
+5. 释放节点组：`scalebox cluster release --cluster=p419 t02`（或 `--cluster=p419 --yes` 释放全部）；`main-router` 收到 `action=release` 后对组名执行 `scancel`，并取消组内主机名对应的续期替换作业；
+6. 单节点续期：`scalebox host renew t02-01.p419`；`main-router` 按原分组参数提交 1 节点替换作业（job-name 为短主机名 `t02-01`），新节点回调时复用原正式主机名与 `t_host` 行；旧 node-agent 在 slot 复位/下一次轮询后退出。
 
 ## 四、消息约定
 
@@ -100,7 +100,7 @@ scalebox run --env-file=p419.env --app-file=app.yaml < /dev/null
 | --- | --- | --- | --- |
 | `scalebox cluster allocate/renew` | `allocate` | `group-allocate_<prefix>-<timestamp>` | headers 带 `groups=<prefix>:<from>:<to>:<group_size>` 等 |
 | `scalebox host renew` | `renew` | `host-renew_<hostname>-<timestamp>` | headers 带 `hostname`、`partition`、`time_limit` |
-| `scalebox cluster release` | `release` | `release-<kind>-<target>-<timestamp>` | headers 带 `cluster`、`target`、`target_kind`（group/all）、`groups`；group/all 执行 `scancel`；host 级不发任务，由 host OFF 驱动 node-agent 心跳后自行退出 |
+| `scalebox cluster release` | `release` | `release-<kind>-<target>-<timestamp>` | headers 带 `cluster`、`target`、`target_kind`（group/all）、`groups`；group/all 执行组名及组内主机名 `scancel`；host 级不发任务，由 host OFF 驱动 node-agent 心跳后自行退出 |
 | node-agent `setup.sh` | `slot-on` | `SLOT_ID` | headers 为 JSON，带节点环境、Slurm 作业信息、`extra_headers` 与 `from_ip` |
 | node-agent `teardown.sh` | `slot-off` | — | 空操作 |
 
@@ -201,9 +201,29 @@ docker run --rm --entrypoint bash scalebox.net/platform/forge-router:latest \
 
 p419 最近一次验证（2026-12-25）：组 `t02`、Slurm 作业 `23984410`（`h03r4n02,h04r1n05`），两个 host 均 ON，`num_of_dcu=4`，`extra_headers` 的 4 个键全部写入 `t_host.parameters`。
 
+p419 P1-5 验证（2026-12-26）：新建 `u00`/`u01`（2×2 节点）、`u02`（1 节点）、`u03`（2 节点）组，验证：
+
+- 组级释放：`release u00` 提交 `action=release` 任务并 `scancel --name=u00`，host OFF、slot READY、allocation released；
+- host 级释放：`release u01-01` 不 scancel，node-agent 在下一次轮询退出（本例 3m45s，`poll_interval_seconds=300`），
+  多节点组作业保持 RUNNING；释放其余节点后 node-agent 均退出，srun 作业自然结束；
+- host renew：新作业 job-name 为短主机名，新节点复用正式 hostname 与 `t_host` 行；部署修复后复测
+  （`r00` 单节点组、`r01` 2 节点组）：旧 slot 立即复位 READY、旧 node-agent 约 4m17s 后以
+  `slot exit=slot is READY` 退出，单节点旧作业自然结束、多节点作业保持 RUNNING，每台续期主机仅 1 个 ON slot；
+- group 释放：复测确认 `main-router` 同时取消组作业与 host renew 替换作业（`release group=<g>
+  host-job=<短主机名> status=cancelled`，`cancelled=2`），不再遗留 `r00-00`/`r01-00` 替换作业；
+- `Host.Parameters` 嵌套 `services`/`metrics`：REST ListHosts 与 CLI `host show` 复测均完整输出；
+- cluster renew：先 release（scancel 旧作业）再 allocate 同名组；新节点按组内最小未使用序号分配
+  新 hostname（本例 `u03-02`/`u03-03`，旧 `u03-00`/`u03-01` 保留 OFF），allocations 保留 released 旧行与
+  allocated 新行；
+- P2 周期上报与按需 `collect-metrics`（CLI/REST）均成功，`services`/`metrics` 写入快照。
+
+完整记录（含时间戳、任务 ID、SQL 证据）见 go-scalebox 仓库 `docs/cluster-admin.md` 的「P1-5 真实验证记录」。
+未在共享 p419 执行 `release --all` / `renew --all`。
+
 ## 七、已知问题与注意事项
 
-- **旧 host 行复用**：node-agent 注册 slot 时，若已存在同 IP 且 `status='ON'` 的 `t_host` 行，会复用该行。从旧 cluster-admin 迁移时若残留同 IP 的 ON 行（如旧的 `a03-*`），新分配节点会覆盖旧行。迁移前应清理旧 host/释放旧分组。
+- **旧 host 行复用**：node-agent 注册 slot 时，若已存在同 IP 且 `status='ON'` 的 `t_host` 行，会复用该行。从旧 cluster-admin 迁移时若残留同 IP 的 ON 行（如旧的 `a03-*`），新分配节点会覆盖旧行；若旧分组的作业已结束但 host/slot 仍为 ON，新节点还可能先命中旧 `slurm_hostname` 上报快照、随后 `slot-on` 覆盖参数（导致该节点快照延迟到下一上报周期），并遗留重复的 ON slot。迁移或重新分配前应清理旧 host/释放旧分组。
+- **node-agent 优雅退出 teardown**：host OFF 触发退出时 `teardown.sh` 可能返回非零（`scalebox task add` 无 body 调用 `slot-off`），`SLOT_COMPLETE` 仍会记录 `slot exit=host is OFF`；`slot-off` 为空操作，不影响控制面状态。
 - **`DIRECT_WRITE_IN_AGENT`**：`setup.sh` 依赖它为 `true`/`1`，且 `yes` 无效。
 - **`extra_headers` 传参**：必须使用 `scalebox task add --headers=<JSON>`，不能用多个 `--header`。
 - **容器内主机名**：Slurm `srun` 下容器 `$HOSTNAME` 可能沿用批处理节点名，`setup.sh` 通过 `ssh localhost hostname` 获取真实节点名，失败时回退 `hostname`。

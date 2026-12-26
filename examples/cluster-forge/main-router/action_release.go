@@ -59,7 +59,7 @@ func actionRelease(body string, headers map[string]string) error {
 		if len(groups) == 0 {
 			return errors.E(1, "target or groups header is required", "body", body)
 		}
-		return releaseGroups(ctx, b, clusterName, groups)
+		return releaseGroups(ctx, b, clusterName, groups, groupHostJobNames(ctx, clusterName, groups))
 	case "all":
 		groups := parseReleaseGroups(headers["groups"], "")
 		if len(groups) == 0 {
@@ -69,13 +69,30 @@ func actionRelease(body string, headers map[string]string) error {
 			fmt.Printf("release done cluster=%s groups=0 cancelled=0 failed=0\n", clusterName)
 			return nil
 		}
-		return releaseGroups(ctx, b, clusterName, groups)
+		return releaseGroups(ctx, b, clusterName, groups, groupHostJobNames(ctx, clusterName, groups))
 	default:
 		return errors.E(1, "unsupported target_kind", "target_kind", kind, "body", body)
 	}
 }
 
-func releaseGroups(ctx context.Context, b backend.Backend, clusterName string, groups []string) error {
+// groupHostJobNames returns, per group, the per-host job names that can exist
+// after `host renew` (job name = short hostname, e.g. t02-01; recorded in
+// t_host.parameters.slurm_job_name). Group release cancels both the group job
+// name and these host-level replacement jobs.
+func groupHostJobNames(ctx context.Context, clusterName string, groups []string) map[string][]string {
+	out := make(map[string][]string)
+	for _, g := range groups {
+		shortNames, err := store.HostJobNamesInGroup(ctx, clusterName, g)
+		if err != nil {
+			logrus.Warnf("release: list host jobs for group %s failed: %+v", g, err)
+			continue
+		}
+		out[g] = shortNames
+	}
+	return out
+}
+
+func releaseGroups(ctx context.Context, b backend.Backend, clusterName string, groups []string, hostJobs map[string][]string) error {
 	fmt.Printf("release groups cluster=%s groups=%d\n", clusterName, len(groups))
 	var failures, failedGroups []string
 	cancelled := 0
@@ -91,6 +108,19 @@ func releaseGroups(ctx context.Context, b backend.Backend, clusterName string, g
 		cancelled++
 		fmt.Printf("release group=%s job=%s status=cancelled\n", g, g)
 		logrus.Infof("cancelled slurm job: cluster=%s group=%s", clusterName, g)
+		for _, hj := range hostJobs[g] {
+			if err := b.Cancel(ctx, backend.CancelRequest{Cluster: clusterName, JobName: hj}); err != nil {
+				msg := fmt.Sprintf("cancel host job %s: %v", hj, err)
+				fmt.Printf("release group=%s host-job=%s status=failed error=%q\n", g, hj, msg)
+				logrus.Warnf("release group=%s host-job=%s failed: %+v", g, hj, err)
+				failures = append(failures, msg)
+				failedGroups = append(failedGroups, hj)
+				continue
+			}
+			cancelled++
+			fmt.Printf("release group=%s host-job=%s status=cancelled\n", g, hj)
+			logrus.Infof("cancelled slurm host job: cluster=%s group=%s job=%s", clusterName, g, hj)
+		}
 	}
 	fmt.Printf("release done cluster=%s groups=%d cancelled=%d failed=%d\n",
 		clusterName, len(groups), cancelled, len(failures))

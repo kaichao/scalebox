@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from `internal/task/status_code.go` (Go 常量) + 运行时约定 by `make docs-gen` (go-scalebox); DO NOT EDIT -->
-<!-- source: go-scalebox@bed8f75 (2026-11-29) -->
+<!-- source: go-scalebox@8e8d8b7 (2026-12-26) -->
 
 
 # 退出码与任务状态码

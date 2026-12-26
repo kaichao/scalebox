@@ -60,11 +60,25 @@ func TestActionReleaseHostIsNoop(t *testing.T) {
 
 func TestReleaseGroups(t *testing.T) {
 	fb := &fakeBackend{failOn: map[string]bool{"t03": true}}
-	err := releaseGroups(context.Background(), fb, "p419", []string{"t02", "t03"})
+	err := releaseGroups(context.Background(), fb, "p419", []string{"t02", "t03"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "t03") {
 		t.Fatalf("expected partial failure error, got %v", err)
 	}
 	if len(fb.cancelReq) != 2 {
 		t.Fatalf("expected both groups attempted, got %+v", fb.cancelReq)
+	}
+}
+
+func TestReleaseGroupsWithHostJobs(t *testing.T) {
+	fb := &fakeBackend{}
+	hostJobs := map[string][]string{"t02": {"t02-00", "t02-01"}}
+	if err := releaseGroups(context.Background(), fb, "p419", []string{"t02"}, hostJobs); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(fb.cancelReq) != 3 {
+		t.Fatalf("expected group + 2 host jobs cancelled, got %+v", fb.cancelReq)
+	}
+	if fb.cancelReq[0].JobName != "t02" || fb.cancelReq[1].JobName != "t02-00" || fb.cancelReq[2].JobName != "t02-01" {
+		t.Fatalf("unexpected cancel order: %+v", fb.cancelReq)
 	}
 }

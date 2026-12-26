@@ -46,10 +46,12 @@ cd cmd/webui/frontend && npm run dev
 ```
 /login                              → Login (skipped when security is off)
 /                                   → Dashboard (stat cards + trend charts)
-/resources/clusters                 → Cluster list
-/resources/clusters/{id}            → Cluster details (Overview / Hosts / Slots)
-/resources/hosts                    → Global host list
-/resources/slots                    → Slot color-coded matrix
+/clusters                           → Cluster list (cards/table)
+/clusters/{cluster}/overview        → Cluster details · Overview
+/clusters/{cluster}/hosts           → Cluster details · Hosts (host groups and status filter)
+/clusters/{cluster}/hosts/{hostId}  → HostDetail (parameters, services/metrics snapshots, actions)
+/clusters/{cluster}/admin           → Cluster details · Cluster Admin
+/clusters/{cluster}/settings        → Cluster details · Settings (admin only)
 /apps                               → App card grid
 /apps/{id}                          → App overview (statistics + actions + failure list)
 /apps/{id}/dag                      → Module topology DAG
@@ -71,7 +73,7 @@ cd cmd/webui/frontend && npm run dev
 |------|:---:|:---:|:---:|:---:|
 | 📊 Dashboard | ✅ | ✅ | ✅ | ✅ (own only) |
 | 📦 Apps | ✅ | ❌ | ✅ | ✅ (own only) |
-| 🖥 Resources | ✅ | ✅ | ✅ | ✅ |
+| 🖥 Clusters | ✅ | ✅ | ✅ | ✅ |
 | ⚙ Coordination | ✅ | ❌ | ✅ | ✅ (own Apps) |
 | 👥 Users | ✅ | ❌ | ❌ | ❌ |
 
@@ -113,6 +115,44 @@ Hierarchy trees displaying Semaphore / Variable / Global, supporting prefix filt
 ### 7.4.7 User Management (admin)
 
 User CRUD + role binding (admin / operator / viewer).
+
+### 7.4.8 Cluster and Host Management
+
+The Clusters entry manages infrastructure (clusters, hosts, dynamic allocations and the cluster-admin App); business Apps and Slots remain under Apps. Permissions: `admin` has full access; `operator` and `viewer` are read-only; `developer` does not see the Cluster Admin tab; with security enabled, cluster/host write operations are admin-only (operator expansion is still to be confirmed).
+
+#### Cluster List and Overview
+
+- `/clusters`: card/table views with search and status filtering; admin can create clusters.
+- Cluster detail tabs: `Overview` / `Hosts` / `Cluster Admin` / `Settings` (Settings is admin-only; Cluster Admin is hidden from developer).
+- `Overview`: cluster name/status/backend/gRPC server/label/comment, Hosts ON / Total, Active allocations, Cluster Admin summary with link, and health warnings (ERROR hosts, long-PENDING hosts, non-RUNNING admin app, failed control tasks). Admin can toggle cluster state with `Offline` / `Online` in the header.
+
+#### Hosts and HostDetail
+
+- `Hosts`: tabs grouped by hostname prefix (host groups) with status filtering; admin can create static hosts via `Create Host`.
+- Row actions (admin): `Drain` / `Undrain`, `Offline` / `Online`, `Renew`; dynamic hosts show `Release`, static hosts show `Delete`; HEAD hosts cannot be deleted or released.
+- `HostDetail`: basic information (Role, IP, status, SSH user/port, Last active, Created) and actions (state changes, Renew, Request metrics, Release for dynamic hosts / Delete for static hosts).
+  - `Services`: `sshd0` and `data-server` state/version/updated time; `Metrics`: `cpu_util_pct`, `mem_used_pct`, `mem_total_mb`, `disk_free_mb[...]` and updated time. Snapshots older than 3 reporting periods (default 15 minutes) are marked `stale` and dimmed; when no snapshot exists, a hint suggests waiting or using Request metrics.
+  - `Parameters`: remaining `t_host.parameters` key/values (`slurm_*`, `partition`, `/tmp`, etc.; service/metric snapshot keys are shown in their own cards).
+  - `Request metrics` (admin, host must be ON): submits a `collect-metrics` task asynchronously and shows `Metrics requested (task #N)`; the snapshot updates after the next node-agent poll.
+
+#### Cluster Admin
+
+- The tab is visible to admin/operator/viewer at all times. Without `admin_app`, it shows an empty-state guide for deploying `examples/cluster-forge` and still displays Dynamic Allocations.
+- **Cluster Admin App**: app status, `Open in Apps`, `Start` / `Pause` / `Resume` (admin), and `Refresh`.
+- **Modules**: summary of the cluster-admin App's modules.
+- **Node services**: summary of `Running` / `Abnormal` / `No snapshot` per service across `status=ON` hosts.
+- **Dynamic Allocations** (shown when the cluster has a backend):
+  - group name, state, node count, allocation time, allocate/release task links and failure reason; failed releases offer `Retry release`;
+  - `Allocate` (admin): prefix, nodes/group, groups, partition/account/time limit, cpu only, min /tmp (GB);
+  - row actions `Renew` / `Release`; `Release all` (requires typing the cluster name) and `Renew all` at the bottom.
+- **Recent cluster tasks**: recent allocate/renew/release/slot-on/off control tasks and related task IDs; click `Details` to open the task drawer.
+
+#### Settings (admin only)
+
+- Edit cluster `label` / `comment`;
+- Edit backend defaults (partition, account, time_limit, cpu_only, min_tmp_gb, group_index_width, node_index_width);
+- Manage `t_cluster.parameters` (add/edit/remove; empty value removes the key);
+- **Danger Zone**: `Delete Cluster` (requires typing the cluster name) preserves Apps/Modules (detached and set to PAUSED) and deletes the cluster's hosts.
 
 ## 7.5 Build and Deployment
 

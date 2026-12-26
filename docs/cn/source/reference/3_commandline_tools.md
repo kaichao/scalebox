@@ -196,8 +196,72 @@ scalebox variable delete <name>
 - 旧命令名已更新：`global list`→`global ls`、`semaphore list`→`semaphore ls`、`slot remove`→`slot delete`、`variable list`→`variable ls`、`host create`→`host new`。
 - 旧 `channel` 已由 `scalebox queue` 取代；系统整体状态请用 `cluster status`、`host status`、`slot status`。
 
-## 3.4 完整命令参考
+## 3.4 集群与 Host 命令
+
+集群与 host 的完整命令、usage 与 flags 见 [CLI 参考](https://github.com/kaichao/scalebox/blob/dev/docs/reference/cli.md)；状态语义、释放/续期流程见 [运维管理 · 集群管理](../deployment/2_operations.md)。
+
+### 3.4.1 集群查看与配置
+
+```bash
+scalebox cluster list
+scalebox cluster status <name>                # 位置参数或 --cluster=<name>
+scalebox cluster create <cluster.yaml>        # 创建集群；${VAR} 在 controld 侧渲染
+scalebox cluster set-status <name> <ON|OFF|ERROR>
+scalebox cluster delete <name> [--yes]        # detach App/Module 并删除 host
+
+scalebox cluster update --cluster=<name> [--label <label>] [--comment <comment>] \
+  [--partition <p>] [--account <a>] [--time-limit <t>] [--cpu-only yes|no] \
+  [--min-tmp-gb <n>] [--group-index-width <n>] [--node-index-width <n>]
+
+scalebox cluster get-parameter --cluster=<name> <key>
+scalebox cluster set-parameter --cluster=<name> <key> [value]   # 空 value 移除该键
+```
+
+`cluster update` 仅修改显式给出的字段，不能修改 name/type/grpc_server/status/backend type/image。
+`cluster status` 输出 backend、admin_app、host 统计与 allocations 摘要。
+
+### 3.4.2 动态节点：allocate / release / renew
+
+```bash
+# group-spec 格式：<prefix>:<group_size>:<num_groups>
+scalebox cluster allocate --cluster=<name> --group-spec d:4:2
+scalebox cluster allocate --cluster=<name> --group-spec d:1:1   # 单节点组
+# 可选覆盖：--partition / --account / --time-limit / --cpu-only / --min-tmp-gb
+
+# release 单参数三粒度
+scalebox cluster release --cluster=<name>                    # 全部动态 host（交互确认；非 TTY 需 --yes）
+scalebox cluster release --cluster=<name> d00-01.<cluster>   # host 级：仅置 OFF，不 scancel
+scalebox cluster release --cluster=<name> d00                # 组级：置 OFF + released + scancel
+
+# 整组续期（先释放再按同名组申请；位置参数组名，空=全部）
+scalebox cluster renew --cluster=<name> [group]
+```
+
+- `allocate` 要求集群已配置 `backend` 与 `admin_app`（集群管理应用）；`group_size=1` 即单节点申请。
+- host 级 `release` 不发 main-router 任务，仅置 host OFF 并复位活动 slot，node-agent 在下一次心跳/轮询后退出；单节点组作业自然结束，多节点组作业保持 RUNNING。组级/全部释放由 main-router 取消组作业及 `host renew` 的替换作业。
+- 旧 `--group-name`、`--all` 为兼容参数（deprecated），新脚本请使用位置参数与 `--yes`。
+
+### 3.4.3 Host 运维
+
+```bash
+scalebox host list [--cluster=<name>] [--status=<状态>] [--prefix=<前缀> | --group=<组>] [--no-head]
+scalebox host show <hostname>                 # 含 parameters、services/metrics 快照
+scalebox host new <hostname> --ip-addr=<ip> [--cluster=<name>] [--uname=<user>] [--port=<port>]
+
+scalebox host set-status <hostname> <ON|DRAINING|OFF|ERROR|PENDING|EXPIRED>
+scalebox host drain <hostname>                # ON → DRAINING
+scalebox host undrain <hostname>              # DRAINING → ON
+scalebox host delete <hostname>               # 仅静态、非 HEAD、无活动 slot
+scalebox host renew <hostname>                # 动态 host 单节点续期
+scalebox host collect-metrics <hostname>      # 按需提交 collect-metrics 任务（异步）
+```
+
+- `host` 子命令的 `--cluster` 缺省解析：hostname 后缀 → `CLUSTER` / `MY_APP_CLUSTER`（`host new` 最后回退 `local`）。
+- `host status` 为隐藏兼容别名，等价 `host list --prefix`；`host set-status`/`host delete` 仍兼容 `--id` 形式但推荐使用位置参数。
+- `host report-status` 供 node-agent 上报服务/指标快照调用，一般无需手工执行。
+
+## 3.5 完整命令参考
 
 - [docs/reference/cli.md](https://github.com/kaichao/scalebox/blob/dev/docs/reference/cli.md)
-- 由 `scalebox <command> --help` 递归生成；当前覆盖 97 个命令。
+- 由 `scalebox <command> --help` 递归生成，覆盖全部 Cobra 子命令。
 - 命令、flags、usage 以该页为准；本章不再逐条列出子命令。

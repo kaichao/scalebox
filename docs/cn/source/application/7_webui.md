@@ -47,10 +47,12 @@ cd cmd/webui/frontend && npm run dev
 ```
 /login                              → 登录（安全关闭时跳过）
 /                                   → Dashboard（统计卡片 + 趋势图）
-/resources/clusters                 → 集群列表
-/resources/clusters/{name}          → 集群详情（Overview / Hosts / Slots）
-/resources/hosts                    → 主机全局列表
-/resources/slots                    → Slot 色标矩阵
+/clusters                           → 集群列表（卡片/表格）
+/clusters/{cluster}/overview        → 集群详情 · Overview
+/clusters/{cluster}/hosts           → 集群详情 · Hosts（节点分组与状态筛选）
+/clusters/{cluster}/hosts/{hostId}  → HostDetail（节点参数、服务/指标快照、操作）
+/clusters/{cluster}/admin           → 集群详情 · Cluster Admin
+/clusters/{cluster}/settings        → 集群详情 · Settings（仅 admin）
 /apps                               → App 卡片网格
 /apps/new                           → 可视化建 App（Graph / YAML 双 tab）
 /apps/{id}                          → App Overview（DAG + 统计 + 定制视图）
@@ -72,6 +74,7 @@ cd cmd/webui/frontend && npm run dev
 
 旧路径 `/apps/{id}/dag` 会回到 Overview（DAG 已内嵌）；`/apps/{id}/semaphores`、
 `/apps/{id}/variables` 兼容到 `/apps/{id}/coordination`。
+旧 `/resources/*` 路径重定向到 `/clusters`（全局 Slots 入口已移除，Slot 在 App 内查看）。
 
 ### 侧栏可见性
 
@@ -79,7 +82,7 @@ cd cmd/webui/frontend && npm run dev
 |------|:---:|:---:|:---:|:---:|
 | 📊 Dashboard | ✅ | ✅ | ✅ | ✅（仅自有） |
 | 📦 Apps | ✅ | ❌ | ✅ | ✅（仅自有） |
-| 🖥 Resources | ✅ | ✅ | ✅ | ✅ |
+| 🖥 Clusters | ✅ | ✅ | ✅ | ✅ |
 | ⚙ Coordination | ✅ | ❌ | ✅ | ✅（自 App） |
 | 📋 Data Views | ✅ | ❌ | ✅ | ✅ |
 | 👥 Users | ✅ | ❌ | ❌ | ❌ |
@@ -171,6 +174,44 @@ Data View 是**只读 SQL 查看组件**：
 ### 7.4.9 用户管理（admin）
 
 用户 CRUD + 角色绑定（admin / operator / viewer）。
+
+### 7.4.10 集群与 Host 管理
+
+Clusters 入口管理集群基础设施（Cluster / Host / 动态分配 / cluster-admin 应用），不展示业务 App 与 Slot。权限：`admin` 可执行全部操作；`operator`、`viewer` 只读；`developer` 不显示 Cluster Admin 页签；启用安全模式时 cluster/host 写操作仅对 admin 开放（operator 扩权范围待定）。
+
+#### 集群列表与 Overview
+
+- `/clusters`：卡片/表格视图，支持搜索与状态筛选；admin 可创建集群。
+- 集群详情页签：`Overview` / `Hosts` / `Cluster Admin` / `Settings`（Settings 仅 admin 可见；Cluster Admin 对 developer 隐藏）。
+- `Overview`：集群名称/状态/backend/gRPC server/label/comment、Hosts ON / Total、Active allocations、Cluster Admin 摘要与跳转，以及健康提示（ERROR host、长期 PENDING、admin app 非 RUNNING、失败控制任务等）。页头 admin 可执行 `Offline` / `Online` 切换集群状态。
+
+#### Hosts 与 HostDetail
+
+- `Hosts`：按 hostname 前缀分组的页签（节点组），支持状态筛选；admin 可通过 `Create Host` 创建静态 host。
+- 行内操作（admin）：`Drain` / `Undrain`、`Offline` / `Online`、`Renew`；动态 host 显示 `Release`，静态 host 显示 `Delete`；HEAD 不显示删除/释放。
+- `HostDetail`：展示基本信息（Role、IP、状态、SSH 用户/端口、Last active、Created）与操作（状态切换、Renew、Request metrics、动态 host Release / 静态 host Delete）。
+  - `Services`：`sshd0`、`data-server` 的状态、版本与更新时间；`Metrics`：`cpu_util_pct`、`mem_used_pct`、`mem_total_mb`、`disk_free_mb[...]` 与更新时间。超过 3 个上报周期（默认 15 分钟）未更新时标记 `stale` 并降低透明度；无快照时提示等待上报或使用 Request metrics。
+  - `Parameters`：展示 `t_host.parameters` 的其余键值（`slurm_*`、`partition`、`/tmp` 等；services/metrics 快照键在独立卡片展示）。
+  - `Request metrics`（admin，且 host 为 ON）：异步提交 `collect-metrics` 任务，成功后显示 `Metrics requested (task #N)`，快照在下一轮 node-agent 轮询后更新。
+
+#### Cluster Admin
+
+- 页签对 admin/operator/viewer 始终可见；未配置 `admin_app` 时显示空态与 `examples/cluster-forge` 部署引导，并保留 Dynamic Allocations 区域。
+- **Cluster Admin App**：显示状态，提供 `Open in Apps`、`Start` / `Pause` / `Resume`（admin）与 `Refresh`。
+- **Modules**：cluster-admin 应用的模块摘要。
+- **Node services**：按 `status=ON` 主机汇总各服务的 `Running` / `Abnormal` / `No snapshot`。
+- **Dynamic Allocations**（集群配置了 backend 时显示）：
+  - 展示组名、状态、节点数、分配时间、allocate/release 任务链接与失败原因；释放失败时提供 `Retry release`；
+  - `Allocate`（admin）：prefix、每组节点数、组数、partition/account/time limit、cpu only、min /tmp (GB)；
+  - 行内 `Renew` / `Release`；底部 `Release all`（需输入集群名确认）与 `Renew all`。
+- **Recent cluster tasks**：最近 allocate/renew/release/slot-on/off 等控制任务与关联 task ID；点击 `Details` 打开任务详情抽屉。
+
+#### Settings（仅 admin）
+
+- 编辑集群 `label` / `comment`；
+- 编辑 backend 默认值（partition、account、time_limit、cpu_only、min_tmp_gb、group_index_width、node_index_width）；
+- 管理 `t_cluster.parameters`（新增/编辑/移除；空值移除键）；
+- **Danger Zone**：`Delete Cluster`（需输入集群名确认），保留 App/Module（detach 并将状态置为 PAUSED），删除该集群的 hosts。
 
 ## 7.5 构建部署
 

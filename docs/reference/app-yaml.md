@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from `cmd/webui/frontend/src/schema/app-schema.json` (JSON Schema) by `make docs-gen` (go-scalebox); DO NOT EDIT -->
-<!-- source: go-scalebox@bed8f75 (2026-11-29) -->
+<!-- source: go-scalebox@8e8d8b7 (2026-12-26) -->
 
 
 # App YAML 参考

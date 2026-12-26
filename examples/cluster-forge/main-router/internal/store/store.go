@@ -252,6 +252,43 @@ func HostnamesInGroup(ctx context.Context, clusterName, group string) ([]string,
 	return out, nil
 }
 
+// HostJobNamesInGroup returns short hostnames in the group whose current node
+// was launched by a host-renew replacement job (slurm_job_name equals the
+// short hostname, e.g. u02-00). These jobs are named after the host instead of
+// the group and must be cancelled separately on group release.
+func HostJobNamesInGroup(ctx context.Context, clusterName, group string) ([]string, error) {
+	db := postgres.GetDB()
+	if db == nil {
+		return nil, errors.E(10, "database is not available")
+	}
+	rows, err := db.QueryContext(ctx,
+		`SELECT DISTINCT split_part(hostname, '.', 1)
+		 FROM t_host
+		 WHERE cluster = $1 AND hostname IS NOT NULL AND hostname <> ''
+		   AND hostname LIKE $2
+		   AND COALESCE(parameters->>'slurm_job_name', '') <> ''
+		   AND COALESCE(parameters->>'slurm_job_name', '') = split_part(hostname, '.', 1)
+		 ORDER BY 1`,
+		clusterName, group+"-%")
+	if err != nil {
+		return nil, errors.WrapE(err, 10, "query host jobs in group",
+			"cluster", clusterName, "group", group)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var hn string
+		if err := rows.Scan(&hn); err != nil {
+			return nil, errors.WrapE(err, 10, "scan host job name")
+		}
+		out = append(out, hn)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.WrapE(err, 10, "iterate host job names")
+	}
+	return out, nil
+}
+
 // UpdateFormalHost assigns formalHostname to the newly registered host row
 // (hostID). When another row already owns the formal hostname (e.g. a PENDING
 // host being renewed), that row is reused and the new placeholder row is

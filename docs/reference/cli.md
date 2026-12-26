@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from `scalebox <command> --help` (Cobra) by `make docs-gen` (go-scalebox); DO NOT EDIT -->
-<!-- source: go-scalebox@bed8f75 (2026-11-29) -->
+<!-- source: go-scalebox@8e8d8b7 (2026-12-26) -->
 
 
 # Scalebox CLI 参考
@@ -228,13 +228,16 @@ Usage:
 |---|---|
 | `allocate` | Allocate dynamic hosts for a cluster |
 | `create` | Create a cluster from YAML file |
+| `delete` | Delete a cluster (detaches apps/modules, deletes hosts) |
 | `get-parameter` | Get a cluster parameter |
 | `init-local` | Initialize the local cluster (run on the head node's physical machine, not in a container) |
 | `list` | List all clusters |
-| `release` | Release dynamic hosts back to the scheduler |
+| `release` | Release dynamic hosts back to the scheduler (host, group, or all) |
 | `renew` | Renew dynamic hosts for a cluster (rolling update) |
+| `set-parameter` | Set a cluster parameter (empty value removes it) |
 | `set-status` | Set cluster status |
 | `status` | Show cluster status |
+| `update` | Update cluster label/comment and backend defaults |
 
 **Flags**
 
@@ -290,8 +293,30 @@ Usage:
 
 | Flag | 类型 | 说明 |
 |---|---|---|
-| `--admin-app` | `int` | Admin app ID (for dynamic clusters) |
 | `-h, --help` | `—` | help for create |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--cluster` | `string` | Cluster name |
+| `-e, --env-file` | `string` | Environment variables file |
+
+## `scalebox cluster delete`
+
+Delete a cluster (detaches apps/modules, deletes hosts)
+
+```text
+Usage:
+  scalebox cluster delete <name> [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `-h, --help` | `—` | help for delete |
+| `--yes` | `—` | skip confirmation |
 
 **Global Flags**
 
@@ -336,7 +361,7 @@ Usage:
 | Flag | 类型 | 说明 |
 |---|---|---|
 | `--data-root` | `string` | Cluster data root directory (default "/tmp/scalebox/mydata") |
-| `--grpc-server` | `string` | gRPC server address of the local cluster (default: <head-ip>:50051) |
+| `--grpc-server` | `string` | gRPC server address of the local cluster, host:port (default: <head-ip>:50051; host may be omitted, e.g. :50052) |
 | `--head-ip` | `string` | Head node IP address (default: auto-detected) |
 | `-h, --help` | `—` | help for init-local |
 | `--ssh-port` | `int` | SSH port of the head node (default 22) |
@@ -374,20 +399,21 @@ Usage:
 
 ## `scalebox cluster release`
 
-Release dynamic hosts back to the scheduler
+Release dynamic hosts in a cluster. (no target)   release all dynamic hosts (interactive confirmation; use --yes to skip) <hostname>    release a single dynamic host (full hostname or short name) <group>       release all hosts of a group (hostname prefix "<group>-") Examples: scalebox cluster release --cluster=p419 scalebox cluster release --cluster=p419 t02-01.p419 scalebox cluster release --cluster=p419 t02
 
 ```text
 Usage:
-  scalebox cluster release [flags]
+  scalebox cluster release [target] [flags]
 ```
 
 **Flags**
 
 | Flag | 类型 | 说明 |
 |---|---|---|
-| `--all` | `—` | Release all dynamic hosts |
-| `--group-name` | `string` | Group name, e.g. d00 (format: prefix+index) |
+| `--all` | `—` | Deprecated: release all dynamic hosts (same as no target) |
+| `--group-name` | `string` | Deprecated: use positional target instead |
 | `-h, --help` | `—` | help for release |
+| `--yes` | `—` | Skip interactive confirmation when releasing all dynamic hosts |
 
 **Global Flags**
 
@@ -402,16 +428,38 @@ Renew dynamic hosts for a cluster (rolling update)
 
 ```text
 Usage:
-  scalebox cluster renew [flags]
+  scalebox cluster renew [group] [flags]
 ```
 
 **Flags**
 
 | Flag | 类型 | 说明 |
 |---|---|---|
-| `--all` | `—` | Renew all active allocation groups |
-| `--group-name` | `string` | Group name, e.g. d00 |
+| `--all` | `—` | Deprecated: renew all active allocation groups (same as no group) |
+| `--group-name` | `string` | Deprecated: use positional group instead |
 | `-h, --help` | `—` | help for renew |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--cluster` | `string` | Cluster name |
+| `-e, --env-file` | `string` | Environment variables file |
+
+## `scalebox cluster set-parameter`
+
+Set a cluster parameter (empty value removes it)
+
+```text
+Usage:
+  scalebox cluster set-parameter <parameter> [value] [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `-h, --help` | `—` | help for set-parameter |
 
 **Global Flags**
 
@@ -426,7 +474,7 @@ Set cluster status
 
 ```text
 Usage:
-  scalebox cluster set-status [flags]
+  scalebox cluster set-status [name] [status] [flags]
 ```
 
 **Flags**
@@ -449,7 +497,7 @@ Show cluster status
 
 ```text
 Usage:
-  scalebox cluster status [flags]
+  scalebox cluster status [name] [flags]
 ```
 
 **Flags**
@@ -457,6 +505,37 @@ Usage:
 | Flag | 类型 | 说明 |
 |---|---|---|
 | `-h, --help` | `—` | help for status |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--cluster` | `string` | Cluster name |
+| `-e, --env-file` | `string` | Environment variables file |
+
+## `scalebox cluster update`
+
+Update editable cluster fields. Only fields explicitly given are changed. Editable: label, comment, backend defaults (partition, account, time_limit, cpu_only, min_tmp_gb, group_index_width, node_index_width). Name/type/grpc_server/status and backend type/image are not editable.
+
+```text
+Usage:
+  scalebox cluster update [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--account` | `string` | Backend default account |
+| `--comment` | `string` | Cluster comment |
+| `--cpu-only` | `string` | Backend default cpu_only (yes/no) |
+| `--group-index-width` | `int` | Backend group index width (1-10) |
+| `-h, --help` | `—` | help for update |
+| `--label` | `string` | Cluster label |
+| `--min-tmp-gb` | `int` | Backend default min_tmp_gb |
+| `--node-index-width` | `int` | Backend node index width (1-10) |
+| `--partition` | `string` | Backend default partition |
+| `--time-limit` | `string` | Backend default time limit |
 
 **Global Flags**
 
@@ -595,20 +674,22 @@ Usage:
 
 | 命令 | 说明 |
 |---|---|
-| `delete` | Delete a static host |
+| `collect-metrics` | Request on-demand node metrics collection from node-agent |
+| `delete` | Delete a static host (by hostname, or --id for compatibility) |
 | `drain` | Mark a host as DRAINING for modules with skip_draining_host=yes |
-| `list` | List hosts in a cluster or by prefix |
+| `list` | List hosts (filter by cluster, status, prefix or group) |
 | `new` | Add a new static host |
 | `renew` | Renew a single host |
-| `set-status` | Manually set a host's status |
+| `report-status` | Report node services/metrics snapshot (used by node-agent) |
+| `set-status` | Manually set a host's status (hostname + status, or --id/--status for compatibility) |
 | `show` | Show detailed information for a host |
-| `status` | Show host status |
 | `undrain` | Return a DRAINING host to ON |
 
 **Flags**
 
 | Flag | 类型 | 说明 |
 |---|---|---|
+| `--cluster` | `string` | Cluster name (default: hostname suffix or CLUSTER env) |
 | `-h, --help` | `—` | help for host |
 
 **Global Flags**
@@ -617,13 +698,35 @@ Usage:
 |---|---|---|
 | `-e, --env-file` | `string` | Environment variables file |
 
-## `scalebox host delete`
+## `scalebox host collect-metrics`
 
-Delete a static host
+Request on-demand node metrics collection from node-agent
 
 ```text
 Usage:
-  scalebox host delete [flags]
+  scalebox host collect-metrics <hostname> [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `-h, --help` | `—` | help for collect-metrics |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--cluster` | `string` | Cluster name (default: hostname suffix or CLUSTER env) |
+| `-e, --env-file` | `string` | Environment variables file |
+
+## `scalebox host delete`
+
+Delete a static host (by hostname, or --id for compatibility)
+
+```text
+Usage:
+  scalebox host delete [hostname] [flags]
 ```
 
 **Flags**
@@ -631,12 +734,13 @@ Usage:
 | Flag | 类型 | 说明 |
 |---|---|---|
 | `-h, --help` | `—` | help for delete |
-| `--id` | `int` | Host ID |
+| `--id` | `int` | Host ID (compatibility; prefer hostname argument) |
 
 **Global Flags**
 
 | Flag | 类型 | 说明 |
 |---|---|---|
+| `--cluster` | `string` | Cluster name (default: hostname suffix or CLUSTER env) |
 | `-e, --env-file` | `string` | Environment variables file |
 
 ## `scalebox host drain`
@@ -658,11 +762,12 @@ Usage:
 
 | Flag | 类型 | 说明 |
 |---|---|---|
+| `--cluster` | `string` | Cluster name (default: hostname suffix or CLUSTER env) |
 | `-e, --env-file` | `string` | Environment variables file |
 
 ## `scalebox host list`
 
-List hosts in a cluster or by prefix
+List hosts (filter by cluster, status, prefix or group)
 
 ```text
 Usage:
@@ -673,16 +778,17 @@ Usage:
 
 | Flag | 类型 | 说明 |
 |---|---|---|
-| `--cluster` | `string` | Cluster name |
-| `--groupID` | `string` | Group ID filter |
+| `--group` | `string` | Host group filter (hostname prefix '<group>-') |
 | `-h, --help` | `—` | help for list |
 | `--no-head` | `—` | skip header lines |
 | `--prefix` | `string` | Hostname prefix filter |
+| `--status` | `string` | Host status filter (ON/DRAINING/OFF/ERROR/PENDING/EXPIRED) |
 
 **Global Flags**
 
 | Flag | 类型 | 说明 |
 |---|---|---|
+| `--cluster` | `string` | Cluster name (default: hostname suffix or CLUSTER env) |
 | `-e, --env-file` | `string` | Environment variables file |
 
 ## `scalebox host new`
@@ -698,7 +804,6 @@ Usage:
 
 | Flag | 类型 | 说明 |
 |---|---|---|
-| `--cluster` | `string` | Cluster name |
 | `-h, --help` | `—` | help for new |
 | `--ip-addr` | `string` | IP address of the host |
 | `--port` | `int` | SSH port (default 22) |
@@ -708,6 +813,7 @@ Usage:
 
 | Flag | 类型 | 说明 |
 |---|---|---|
+| `--cluster` | `string` | Cluster name (default: hostname suffix or CLUSTER env) |
 | `-e, --env-file` | `string` | Environment variables file |
 
 ## `scalebox host renew`
@@ -729,15 +835,42 @@ Usage:
 
 | Flag | 类型 | 说明 |
 |---|---|---|
+| `--cluster` | `string` | Cluster name (default: hostname suffix or CLUSTER env) |
+| `-e, --env-file` | `string` | Environment variables file |
+
+## `scalebox host report-status`
+
+Report node services/metrics snapshot (used by node-agent)
+
+```text
+Usage:
+  scalebox host report-status [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--collected-at` | `string` | RFC3339 collected time (default server time) |
+| `-h, --help` | `—` | help for report-status |
+| `--hostname` | `string` | Host identity: formal hostname, physical hostname, or IP (default HOST_NAME env) |
+| `--metrics-file` | `string` | JSON object file of the metrics snapshot |
+| `--services-file` | `string` | JSON array file of the services snapshot |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--cluster` | `string` | Cluster name (default: hostname suffix or CLUSTER env) |
 | `-e, --env-file` | `string` | Environment variables file |
 
 ## `scalebox host set-status`
 
-Manually set a host's status
+Manually set a host's status (hostname + status, or --id/--status for compatibility)
 
 ```text
 Usage:
-  scalebox host set-status [flags]
+  scalebox host set-status [hostname] [status] [flags]
 ```
 
 **Flags**
@@ -745,13 +878,14 @@ Usage:
 | Flag | 类型 | 说明 |
 |---|---|---|
 | `-h, --help` | `—` | help for set-status |
-| `--id` | `int` | Host ID |
-| `--status` | `string` | Target status |
+| `--id` | `int` | Host ID (compatibility; prefer hostname argument) |
+| `--status` | `string` | Target status (compatibility; prefer second argument) |
 
 **Global Flags**
 
 | Flag | 类型 | 说明 |
 |---|---|---|
+| `--cluster` | `string` | Cluster name (default: hostname suffix or CLUSTER env) |
 | `-e, --env-file` | `string` | Environment variables file |
 
 ## `scalebox host show`
@@ -773,28 +907,7 @@ Usage:
 
 | Flag | 类型 | 说明 |
 |---|---|---|
-| `-e, --env-file` | `string` | Environment variables file |
-
-## `scalebox host status`
-
-Show host status
-
-```text
-Usage:
-  scalebox host status [flags]
-```
-
-**Flags**
-
-| Flag | 类型 | 说明 |
-|---|---|---|
-| `-h, --help` | `—` | help for status |
-| `--prefix` | `string` | Hostname prefix filter |
-
-**Global Flags**
-
-| Flag | 类型 | 说明 |
-|---|---|---|
+| `--cluster` | `string` | Cluster name (default: hostname suffix or CLUSTER env) |
 | `-e, --env-file` | `string` | Environment variables file |
 
 ## `scalebox host undrain`
@@ -816,6 +929,7 @@ Usage:
 
 | Flag | 类型 | 说明 |
 |---|---|---|
+| `--cluster` | `string` | Cluster name (default: hostname suffix or CLUSTER env) |
 | `-e, --env-file` | `string` | Environment variables file |
 
 ## `scalebox mcp`

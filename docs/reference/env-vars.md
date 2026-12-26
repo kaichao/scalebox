@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from Go 源码中的 `os.Getenv` / `os.LookupEnv` / `getEnvString` 读取点 by `make docs-gen` (go-scalebox); DO NOT EDIT -->
-<!-- source: go-scalebox@bed8f75 (2026-11-29) -->
+<!-- source: go-scalebox@8e8d8b7 (2026-12-26) -->
 
 
 # 环境变量参考（平台读取点）
@@ -28,12 +28,12 @@
 | `LOG_FORMAT` | `json` | `cmd/agent/config/config.go:57` |
 | `LOG_LEVEL` | `info` | `cmd/agent/config/config.go:56` |
 | `MODULE_ID` |  | `cmd/agent/init.go:128` |
-| `NUM_IDLE_POLLS` |  | `cmd/agent/run.go:148`, `cmd/agent/run.go:235` |
+| `NUM_IDLE_POLLS` |  | `cmd/agent/run.go:148`, `cmd/agent/run.go:240` |
 | `PLAT_MODULE_NAME` |  | `cmd/agent/init.go:145`, `cmd/agent/init.go:354` |
 | `SINGULARITY_IMAGE` |  | `cmd/agent/config/config.go:62` |
 | `SINK_MODULE` |  | `cmd/agent/sink_tasks.go:99`, `cmd/agent/init.go:146` |
 | `SLOT_ID` |  | `cmd/agent/run.go:113`, `cmd/agent/config/config.go:44` |
-| `SLOT_ROLE` |  | `cmd/agent/run.go:258` |
+| `SLOT_ROLE` |  | `cmd/agent/run.go:263` |
 | `TMPDIR_GROUP` |  | `cmd/agent/init.go:323` |
 | `TMPFS_WORKDIR` |  | `cmd/agent/init.go:349` |
 | `WORK_DIR` | `/work` | `cmd/agent/config/config.go:60` |
@@ -63,7 +63,7 @@
 | `MY_SLOT_REGEX` |  | `cmd/controld/config/config.go:54` |
 | `PORT` |  | `cmd/controld/main.go:140` |
 | `SEMAPHORE_AUTO_CREATE` |  | `cmd/controld/grpc/coordination_service.go:388` |
-| `TASK_POOL_SIZE` |  | `cmd/controld/task/task.go:76` |
+| `TASK_POOL_SIZE` |  | `cmd/controld/task/task.go:74` |
 
 ## actuator
 
@@ -89,12 +89,13 @@
 | 变量 | 默认值 | 读取位置 |
 |---|---|---|
 | `APP_ID` |  | `cmd/cli/app/add_slots.go:32`, `cmd/cli/app/app.go:62` |
-| `CLUSTER` |  | `cmd/cli/task/task.go:134` |
+| `CLUSTER` |  | `cmd/cli/host/list.go:24`, `cmd/cli/task/task.go:134` |
 | `DATABASE_URL` |  | `cmd/cli/init.go:75` |
 | `GRPC_SERVER` |  | `cmd/cli/init.go:66`, `cmd/cli/root.go:90`, `cmd/cli/task/task.go:244` … (+2) |
+| `HOST_NAME` |  | `cmd/cli/host/report_status.go:29` |
 | `LOG_LEVEL` | `info` | `cmd/cli/init.go:26`, `cmd/cli/run/command.go:423` |
 | `MODULE_NAME` |  | `cmd/cli/vtask/vtask.go:444`, `cmd/cli/task/task.go:86` |
-| `MY_APP_CLUSTER` |  | `cmd/cli/run/command.go:415` |
+| `MY_APP_CLUSTER` |  | `cmd/cli/host/list.go:27`, `cmd/cli/run/command.go:415` |
 | `MY_APP_NAME` |  | `cmd/cli/run/command.go:195` |
 | `MY_MR_CODE_PATH` |  | `cmd/cli/run/command.go:181` |
 | `MY_MR_IMAGE_NAME` |  | `cmd/cli/run/command.go:116`, `cmd/cli/run/command.go:186` |
@@ -102,7 +103,7 @@
 | `PGURL` |  | `cmd/cli/init.go:75` |
 | `PLAT_MODULE_NAME` |  | `cmd/cli/vtask/vtask.go:442`, `cmd/cli/vtask/vtask.go:462`, `cmd/cli/task/task.go:84` … (+1) |
 | `SEMAPHORE_AUTO_CREATE` |  | `cmd/cli/semaphore/semaphore.go:378` |
-| `USER` |  | `cmd/cli/cluster/init_local.go:73` |
+| `USER` |  | `cmd/cli/cluster/init_local.go:89` |
 | `WORK_DIR` | `/work` | `cmd/cli/vtask/vtask.go:463`, `cmd/cli/task/task.go:175` |
 
 ## internal

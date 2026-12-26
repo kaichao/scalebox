@@ -14,7 +14,7 @@ cluster-forge 的主路由模块，负责集群动态节点的申请、替换、
 | --- | --- | --- | --- |
 | `allocate` | `group-allocate_<prefix>-<timestamp>` | `cluster`、`groups=<prefix>:<from>:<to>:<group_size>`、`partition`、`account`、`time_limit`、`cpu_only`、`min_tmp_gb` | 展开 `from..to` 每个组，逐组提交一个 Slurm 作业（job-name 为组名，如 `t02`） |
 | `renew` | `host-renew_<hostname>-<timestamp>` | `cluster`、`hostname`、`partition`、`time_limit` | 提交 1 个节点的替换作业，job-name 为短主机名（如 `t02-01`） |
-| `release` | `release-<kind>-<target>-<timestamp>` | `cluster`、`target`、`target_kind`（`group`/`all`）、`groups`（逗号分隔组名） | group/all：逐组执行 `scancel --name=<group>`；host 级不经过 main-router（control plane 仅置 host OFF，node-agent 心跳收到 `host_status=OFF` 后自行退出；若仍收到 host 任务则仅记录、不取消） |
+| `release` | `release-<kind>-<target>-<timestamp>` | `cluster`、`target`、`target_kind`（`group`/`all`）、`groups`（逗号分隔组名） | group/all：逐组执行 `scancel --name=<group>`，并取消组内主机对应的续期替换作业（`scancel --name=<短主机名>`）；host 级不经过 main-router（control plane 仅置 host OFF，node-agent 心跳收到 `host_status=OFF` 后自行退出；若仍收到 host 任务则仅记录、不取消） |
 | `slot-on` | `SLOT_ID` | `action=slot-on`、`from_ip`、`hostname`、`slurm_job_id`、`slurm_end_time`、`max_sleep_count`、`num_of_dcu`、`extra_headers` 等 | 解析 Slurm 作业名，更新 `t_host` 的正式 hostname、分组与参数，并关联 `t_slot` |
 | `slot-off` | — | `action=slot-off` | 空操作（host 状态由控制面维护） |
 
@@ -38,8 +38,14 @@ renew host=t02-01.p419 group=t02 job_id=...
 ```text
 release groups cluster=p419 groups=1
 release group=t02 job=t02 status=cancelled
-release done cluster=p419 groups=1 cancelled=1 failed=0
+release group=t02 host-job=t02-00 status=cancelled
+release group=t02 host-job=t02-01 status=cancelled
+release done cluster=p419 groups=1 cancelled=3 failed=0
 ```
+
+`host renew` 提交的替换作业 job-name 为短主机名（如 `t02-01`），与组作业名（`t02`）不同；
+因此 group/all 释放会同时按组名和组内各主机短名执行 `scancel`，确保续期替换作业也被取消。
+`host-job` 行仅在存在该主机名时输出；`scancel --name` 对不存在的作业不报错。
 
 host 级 release 不走 main-router：control plane 将 host 置 OFF 后，node-agent 在下一次心跳
 收到 `host_status=OFF`/`slot_action=stop` 自行退出（单节点作业随 srun 任务结束自然结束）；
@@ -57,7 +63,7 @@ release host=t02-01.p419 status=node-agent-exit: host is OFF; node-agent exits v
 1. 从 headers 读取 `cluster`、`from_ip`、`hostname`（节点物理主机名）、`slurm_job_id` 等；按 `cluster + ip` 查找 node-agent 注册的占位 `t_host` 行；
 2. 通过 header `slurm_job_name` 或 `backend.JobName(slurm_job_id)`（Slurm 下执行 `scontrol show job <job_id>`）得到 Slurm 作业名；
 3. 确定正式主机名与分组：
-   - **组分配**：Slurm 作业名（如 `t02`）不含 `-`，分组即作业名，按 `t02-00`、`t02-01` … 取组内最小未使用序号（兼容旧格式：若占位行已有同组 hostname 则复用）；
+   - **组分配**：Slurm 作业名（如 `t02`）不含 `-`，分组即作业名，按 `t02-00`、`t02-01` … 取组内最小未使用序号（兼容旧格式：若占位行已有同组 hostname 则复用）；`cluster renew` 重新申请同名组时旧 host 行仍保留（OFF），新节点会继续分配后续序号（如 `u03-02`、`u03-03`）；
    - **主机续期**：Slurm 作业名（如 `t02-01`）含 `-`，直接复用原正式主机名 `t02-01.<cluster>`；
 4. 在事务 `UpdateFormalHost` 中回写：
    - 若正式 hostname 已存在其他 `t_host` 行（如待替换的 PENDING 行），复用该行并更新 `ip_addr`、`parameters`、`status='ON'`、`group_id`、`node_slot`，并删除新注册的占位行；
@@ -137,7 +143,7 @@ docker run --rm --entrypoint bash scalebox.net/platform/forge-router:latest \
   -c 'ls -l /app/bin/forge-router; which ssh; /app/bin/forge-router; echo exit=$?'
 ```
 
-真实 Slurm 验证需要控制面 + 配置好 `t_cluster.backend` 的动态集群，步骤与 SQL 核查命令见 [../README.md](../README.md#六测试与验证)。已在 p419 上验证 `allocate` + `slot-on` 主流程；`renew` / `release` 待在真实环境验证（P1-5）。
+真实 Slurm 验证需要控制面 + 配置好 `t_cluster.backend` 的动态集群，步骤与 SQL 核查命令见 [../README.md](../README.md#六测试与验证)。2026-12-26 已在 p419 验证 `allocate`/`slot-on`、group/host 级 `release`、`host renew`、`cluster renew`；修复后复测（`r00`/`r01` 组）确认 group release 同时取消组作业与 host renew 替换作业（`host-job=<短主机名>`，`cancelled=2`）；详细记录见 go-scalebox 仓库 `docs/cluster-admin.md`「P1-5 真实验证记录」。
 
 ## 七、后端扩展
 
