@@ -144,6 +144,31 @@ func (b *slurmBackend) Submit(ctx context.Context, req SubmitRequest) (SubmitRes
 	}, nil
 }
 
+// Cancel cancels a Slurm job by job id (preferred) or by job name.
+func (b *slurmBackend) Cancel(ctx context.Context, req CancelRequest) error {
+	jobID := strings.TrimSpace(req.JobID)
+	jobName := strings.TrimSpace(req.JobName)
+	if jobID == "" && jobName == "" {
+		return errors.E(1, "job id or job name is required")
+	}
+	var remoteCmd string
+	if jobID != "" {
+		remoteCmd = shellQuote(b.binPath("scancel")) + " " + shellQuote(jobID)
+	} else {
+		remoteCmd = shellQuote(b.binPath("scancel")) + " " + shellQuote("--name="+jobName)
+	}
+	stdout, stderr, err := b.runSSH(ctx, remoteCmd, nil, b.timeout)
+	if strings.TrimSpace(stderr) != "" {
+		logrus.Warnf("scancel stderr: %s", strings.TrimSpace(stderr))
+	}
+	if err != nil {
+		return errors.WrapE(err, 30, "cancel slurm job",
+			"cluster", req.Cluster, "job-id", jobID, "job-name", jobName,
+			"command", remoteCmd, "stdout", stdout, "stderr", stderr)
+	}
+	return nil
+}
+
 func (b *slurmBackend) JobName(ctx context.Context, jobID string) (string, error) {
 	if strings.TrimSpace(jobID) == "" {
 		return "", errors.E(1, "job id is required")

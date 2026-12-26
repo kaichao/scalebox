@@ -10,6 +10,7 @@ import (
 var handlers = map[string]module.HandlerFunc{
 	"allocate": actionAllocate,
 	"renew":    actionRenew,
+	"release":  actionRelease,
 	"slot-on":  actionSlotOn,
 	"slot-off": actionSlotOff,
 }

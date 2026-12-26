@@ -28,6 +28,13 @@ type SubmitResult struct {
 	NumNodes int
 }
 
+// CancelRequest identifies a job to cancel. JobID takes priority over JobName.
+type CancelRequest struct {
+	Cluster string
+	JobName string
+	JobID   string
+}
+
 // Backend abstracts the external resource manager (e.g. slurm).
 type Backend interface {
 	// Name returns the backend type name.
@@ -36,6 +43,8 @@ type Backend interface {
 	Submit(ctx context.Context, req SubmitRequest) (SubmitResult, error)
 	// JobName resolves the job name of a submitted job.
 	JobName(ctx context.Context, jobID string) (string, error)
+	// Cancel requests cancellation of a job by id or by job name.
+	Cancel(ctx context.Context, req CancelRequest) error
 }
 
 // New creates a backend by type. Empty type defaults to slurm.

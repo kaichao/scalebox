@@ -5,15 +5,15 @@
 ## 当前状态
 
 - **已在 p419 实测通过**：应用创建与 `admin_app` 绑定、`allocate` 提交 Slurm 作业、node-agent 启动回调 `slot-on`、正式 hostname / slot 关联、节点参数写入 `t_host.parameters`。
-- **已实现、待真实环境验证**：`renew`（单节点续期）、`release`、`slot-off`（空操作）、一次申请多个分组。
+- **已实现、待真实环境验证**：`renew`（单节点续期）、`release`（main-router `scancel`）、`slot-off`（空操作）、一次申请多个分组。
 - **尚未实现**：Slurm 以外的调度后端；扩展接口见 [main-router/README.md](main-router/README.md#七后端扩展)。
 
 ## 一、组成
 
-- `main-router`（镜像 `scalebox.net/platform/forge-router:latest`）：本应用的主路由，处理 `allocate` / `renew` / `slot-on` / `slot-off` 任务；
-- `node-agent`（镜像 `scalebox.net/platform/node-agent:latest`，源码在 [dockerfiles/node-agent](../../dockerfiles/node-agent/)）：部署到每个动态计算节点，负责注册 host/slot、接收节点级任务。
+- `main-router`（镜像 `scalebox.net/platform/forge-router:latest`）：本应用的主路由，处理 `allocate` / `renew` / `release` / `slot-on` / `slot-off` 任务；
+- `node-agent`（镜像 `scalebox.net/platform/node-agent:latest`，源码在 [dockerfiles/node-agent](../../dockerfiles/node-agent/)）：部署到每个动态计算节点，负责注册 host/slot、接收节点级任务，并在节点上拉起节点级服务：`sshd0`（宿主机 scalebox 专用 sshd，端口 50022）与 `data-server`（qsync 常驻 server，控制 socket `/tmp/scalebox/qsync.sock`）。镜像内置 qsync 静态二进制（默认 `v0.9.0`），节点启动后 data-server 随 node-agent 常驻运行。
 
-`app.yaml` 中声明 `is_cluster_admin: yes` 与 `main_router: main-router`；创建应用时控制面会把目标集群置为 `OFF` 并记录 `t_cluster.admin_app`。之后 go-scalebox 的 `scalebox cluster allocate`、`scalebox cluster renew`、`scalebox host renew` 会通过 `APP_ID` 将任务投递到本应用的 `main-router`；`scalebox cluster release` 由 go-scalebox 直接把目标动态 host 置为 `OFF` 并把对应 allocation 标记为 `released`，不经过 `main-router`。
+`app.yaml` 中声明 `is_cluster_admin: yes` 与 `main_router: main-router`；创建应用时控制面会把目标集群置为 `OFF` 并记录 `t_cluster.admin_app`。之后 go-scalebox 的 `scalebox cluster allocate`、`scalebox cluster renew`、`scalebox host renew`、`scalebox cluster release` 会通过 `APP_ID` 将任务投递到本应用的 `main-router`。`cluster release` 由 go-scalebox 先把目标动态 host 置为 `OFF`（group/all 同时把 allocation 标记为 `released` 并记录 `release_task_id`）：group/all 再提交 `action=release` 任务由 `main-router` 取消对应的 Slurm 作业；host 级不发任务、不 `scancel`，由 host OFF 让 node-agent 心跳后自行退出。任务提交失败不阻断 host 置 OFF。
 
 ## 二、构建与部署
 
@@ -24,8 +24,10 @@
 ```sh
 cd examples/cluster-forge
 make build                                      # 构建 forge-router 镜像
-make -C ../../dockerfiles/node-agent build      # 构建 node-agent 镜像
+make -C ../../dockerfiles/node-agent build      # 构建 node-agent 镜像（含 qsync v0.9.0）
 ```
+
+`dockerfiles/node-agent` 构建时会从 qsync release 下载并校验 qsync 静态二进制（默认 `QSYNC_VERSION=v0.9.0`，可用 `QSYNC_BASE_URL` 覆盖地址），并注入 `NODE_AGENT_VERSION`（默认 `git describe`）。
 
 ### 2. 同步镜像到 p419
 
@@ -87,7 +89,7 @@ scalebox run --env-file=p419.env --app-file=app.yaml < /dev/null
    ```
 
 4. 节点上的 node-agent 启动后，`setup.sh` 发送 `action=slot-on` 任务；`main-router` 解析 Slurm 作业名并分配正式主机名 `t02-00`、`t02-01` …（带 `.<cluster>` 后缀），通过事务回写 `t_host` 并把它设为 `ON`；同时把 `extra_headers` 展开后的分区/DCU/磁盘空间信息写入 `t_host.parameters`；
-5. 释放节点组：`scalebox cluster release --cluster=p419 --group-name t02`（或 `--all`）；
+5. 释放节点组：`scalebox cluster release --cluster=p419 t02`（或 `--cluster=p419 --yes` 释放全部）；`main-router` 收到 `action=release` 后对组名执行 `scancel`；
 6. 单节点续期：`scalebox host renew t02-01.p419`；`main-router` 按原分组参数提交 1 节点替换作业（job-name 为短主机名 `t02-01`），新节点回调时复用原正式主机名与 `t_host` 行。
 
 ## 四、消息约定
@@ -98,6 +100,7 @@ scalebox run --env-file=p419.env --app-file=app.yaml < /dev/null
 | --- | --- | --- | --- |
 | `scalebox cluster allocate/renew` | `allocate` | `group-allocate_<prefix>-<timestamp>` | headers 带 `groups=<prefix>:<from>:<to>:<group_size>` 等 |
 | `scalebox host renew` | `renew` | `host-renew_<hostname>-<timestamp>` | headers 带 `hostname`、`partition`、`time_limit` |
+| `scalebox cluster release` | `release` | `release-<kind>-<target>-<timestamp>` | headers 带 `cluster`、`target`、`target_kind`（group/all）、`groups`；group/all 执行 `scancel`；host 级不发任务，由 host OFF 驱动 node-agent 心跳后自行退出 |
 | node-agent `setup.sh` | `slot-on` | `SLOT_ID` | headers 为 JSON，带节点环境、Slurm 作业信息、`extra_headers` 与 `from_ip` |
 | node-agent `teardown.sh` | `slot-off` | — | 空操作 |
 
@@ -122,6 +125,25 @@ scalebox run --env-file=p419.env --app-file=app.yaml < /dev/null
 `main-router` 模块环境变量由 `app.yaml` 透传上述变量；`node-agent` 通过 `MAX_SLEEP_COUNT=2880`（10 天，300s 轮询）保持节点常驻。
 
 `node-agent` 模块还设置了 `DIRECT_WRITE_IN_AGENT=true`：`setup.sh` 在任务执行前运行，必须让其中的 `scalebox task add` 直接写入 controld（`SINK_MODULE` 自动为 `main-router`），否则任务只会落到本地 `sink-tasks.txt`，要等节点执行首个任务后才转发。该变量必须为 `true` 或 `1`，`yes` 不会被 `strconv.ParseBool` 接受。
+
+node-agent 的节点级服务由镜像默认配置启用（一般无需修改 `app.yaml`）：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `ENABLE_SSHD0` | `yes` | 通过宿主机 `~/bin/start-sshd.sh` 拉起 `sshd0`（50022） |
+| `ENABLE_DATA_SERVER` | `yes` | 启动 `data-server`（`qsync server --control-socket /tmp/scalebox/qsync.sock`） |
+| `DATA_SERVER_SOCKET` | `/tmp/scalebox/qsync.sock` | 控制 socket；必须位于容器与宿主机共享目录（Singularity 默认共享 `/tmp`）且同 UID 可访问 |
+| `DATA_SERVER_TRANSPORT` / `DATA_SERVER_PORT_RANGE` | `tcp` / 空 | 透传 `qsync server --transport` / `--port-range` |
+| `ENABLE_HOST_STATUS_REPORT` | `yes` | 后台循环上报主机服务快照（ControlService.ReportHostStatus） |
+| `HOST_STATUS_INTERVAL` / `HOST_STATUS_RETRY_SECONDS` | `300` / `30` | 上报间隔与失败退避初始值（秒） |
+| `ENABLE_HOST_METRICS` | `yes` | 上报时自动采集白名单指标（CPU/内存/指定挂载点磁盘） |
+| `METRICS_DISK_MOUNTS` | `/tmp,/dev/shm,/var/log` | 白名单磁盘挂载点（逗号分隔） |
+| `METRICS_CPU_SAMPLE_SECONDS` | `1` | CPU 利用率采样间隔（秒） |
+| `NODE_AGENT_VERSION` | 构建注入 | 版本标识，写入容器 `/etc/node-agent.version` |
+
+状态上报按 `cluster + 物理主机名` 定位 host：controld 依次匹配 `t_host.hostname`、短 hostname、`parameters.slurm_hostname`、`ip_addr`（仅 ON/DRAINING/PENDING）。快照以嵌套 `jsonb_set` 仅合并写入 `t_host.parameters.services/services_updated_at` 与 `parameters.metrics/metrics_updated_at`，不覆盖其他参数键。`scalebox host collect-metrics <hostname>`（或 WebUI HostDetail 的 `Request metrics` 按钮）通过 `InfraService.RequestHostMetrics` 向该 host 的 node-agent 提交 `action=collect-metrics` 任务，立即触发一次采集上报；任务由 node-agent 异步轮询执行（默认 `poll_interval_seconds=300`）。上报/按需采集依赖 agent 镜像内新版 `scalebox` CLI，部署前需重建 CLI/agent 镜像。
+
+qsync 发送端通过 SSHD0 复用 data-server 时设置 `server_socket=/tmp/scalebox/qsync.sock`、`remote_bin=/tmp/scalebox/qsync`（entrypoint 会把镜像内 qsync 复制到共享路径 `/tmp/scalebox/qsync`，宿主机 SSHD0 用户可直接执行）。
 
 ## 六、测试与验证
 
@@ -167,7 +189,15 @@ docker run --rm --entrypoint bash scalebox.net/platform/forge-router:latest \
    - 每个节点产生一条 `slot-on` 任务且 `status_code=0`；
    - `t_host.parameters` 包含 `slurm_hostname`（各节点不同）、`slurm_job_id`、`slurm_job_name`、`slurm_end_time`、`max_sleep_count`、`num_of_dcu`、`partition`、`account`、`time_limit`，以及 `extra_headers` 展开的 `/tmp`、`/dev/shm`、`/var/crash`、`/var/log`；
    - `t_slot.host` 为正式 hostname（`t02-00.p419` 形式），`t_host.node_slot` 与 slot id 对应；
-   - 最后执行 `scalebox cluster release --cluster=p419 --group-name t02` 或按需验证 `scalebox host renew`。
+   - 节点级服务已运行：在计算节点宿主机上可见 `/tmp/scalebox/qsync.sock`（权限 0600）与 `/tmp/scalebox/qsync`，`/tmp/scalebox/qsync --version` 输出 `qsync 0.9.0`；`/tmp/scalebox/stdout-node-agent` 中有 `data-server started: pid=... socket=/tmp/scalebox/qsync.sock` 与 `sshd0 started!`；
+   - 状态上报已落库：等待首轮上报（host 尚未注册时按 30s 退避重试）后，
+     `SELECT hostname, parameters->'services' AS services, parameters->>'services_updated_at' AS updated_at FROM t_host WHERE group_id='t02';`
+     返回包含 `sshd0`、`data-server` 的 JSON 数组与时间戳，且原有 `slurm_hostname`/`partition` 等键未丢失；
+   - 指标上报已落库：`SELECT hostname, parameters->'metrics' AS metrics, parameters->>'metrics_updated_at' AS updated_at FROM t_host WHERE group_id='t02';`
+     包含 `cpu_util_pct`/`mem_used_pct`/`mem_total_mb`/`disk_free_mb`；也可执行
+     `scalebox host collect-metrics t02-00.p419` 触发按需采集（返回 `task_id`，等待下一轮
+     node-agent 轮询后 `metrics_updated_at` 更新；UI 显示 `Metrics requested`）；
+   - 最后执行 `scalebox cluster release --cluster=p419 t02` 或按需验证 `scalebox host renew`；释放后核查 `t_task` 中 `action=release` 任务输出与 `t_cluster.allocations` 的 `release_task_id`，并用 `squeue` 确认对应作业已取消。
 
 p419 最近一次验证（2026-12-25）：组 `t02`、Slurm 作业 `23984410`（`h03r4n02,h04r1n05`），两个 host 均 ON，`num_of_dcu=4`，`extra_headers` 的 4 个键全部写入 `t_host.parameters`。
 
@@ -192,8 +222,8 @@ cluster-forge/
 └── main-router/
     ├── Dockerfile / Makefile / README.md
     ├── main.go / init.go
-    ├── action_allocate.go / action_renew.go / action_slot_on.go / action_slot_off.go
-    ├── helpers.go / helpers_test.go
+    ├── action_allocate.go / action_renew.go / action_release.go / action_slot_on.go / action_slot_off.go
+    ├── action_release_test.go / helpers.go / helpers_test.go
     └── internal/
         ├── backend/      # Slurm 后端与后续后端扩展接口
         └── store/        # t_cluster / t_host / t_module 访问

@@ -23,6 +23,8 @@ var (
 		"update-sleep-count": doUpdateSleepCount,
 		// 执行shell命令
 		"shell-exec": doShellExec,
+		// 按需采集节点指标并上报快照
+		"collect-metrics": doCollectMetrics,
 		// 新增定时任务
 		"new-cron": doNewCron,
 		// 修改心跳间隔
@@ -61,12 +63,18 @@ func main() {
 	}
 
 	// ignore prefix timestamp
-	ss := strings.Split(os.Args[1], ",")
-	if len(ss) != 2 {
+	ss := strings.SplitN(os.Args[1], ",", 2)
+	var message string
+	if len(ss) == 2 {
+		message = ss[1]
+	} else if headers["action"] == "collect-metrics" {
+		// collect-metrics 不需要消息体；task body 使用无逗号时间戳，避免
+		// task.SplitTaskLine 把 "ts," 误解析为 sink-module。
+		message = os.Args[1]
+	} else {
 		fmt.Fprintf(os.Stderr, "Message format for node-agent should be: ${timestamp},message-body\n")
 		os.Exit(5)
 	}
-	message := ss[1]
 
 	exitCode := doAction(message, headers)
 	if exitCode != 0 {
@@ -122,6 +130,60 @@ func doShellExec(message string, headers map[string]string) int {
 	if err != nil {
 		code := errors.GetCode(err)
 		logrus.Errorf("exec-shell-cmd,cmd:%s\nerr-info:%v\n", cmdTxt, err)
+		if code <= 0 {
+			code = 125
+		}
+		return code
+	}
+	return 0
+}
+
+func doCollectMetrics(message string, headers map[string]string) int {
+	const collectScript = "/app/share/bin/collect-metrics.sh"
+	const reportScript = "/app/share/bin/report-host-status.sh"
+
+	stdout, stderr, err := exec.RunReturnAll(collectScript, 10)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "stderr for collect-metrics:\n%s\n", stderr)
+		logrus.Errorf("exec collect-metrics failed, err-info:%v\n", err)
+		code := errors.GetCode(err)
+		if code <= 0 {
+			code = 125
+		}
+		return code
+	}
+	fmt.Printf("stdout for collect-metrics:\n%s\n", stdout)
+
+	if err := os.MkdirAll("/tmp/scalebox", 0o755); err != nil {
+		logrus.Errorf("mkdir /tmp/scalebox failed: %v", err)
+		return 1
+	}
+	f, err := os.CreateTemp("/tmp/scalebox", "metrics-*.json")
+	if err != nil {
+		logrus.Errorf("create metrics temp file failed: %v", err)
+		return 1
+	}
+	tmpPath := f.Name()
+	defer os.Remove(tmpPath)
+	if _, err := f.WriteString(stdout); err != nil {
+		f.Close()
+		logrus.Errorf("write metrics temp file failed: %v", err)
+		return 1
+	}
+	if err := f.Close(); err != nil {
+		logrus.Errorf("close metrics temp file failed: %v", err)
+		return 1
+	}
+
+	quoted := "'" + strings.ReplaceAll(tmpPath, "'", `'\''`) + "'"
+	rstout, rstderr, rerr := exec.RunReturnAll(reportScript+" "+quoted, 30)
+	fmt.Printf("stdout for report-host-status:\n%s\n", rstout)
+	if rstderr != "" {
+		fmt.Fprintf(os.Stderr, "stderr for report-host-status:\n%s\n", rstderr)
+	}
+	if rerr != nil {
+		logrus.Errorf("exec report-host-status failed, err-info:%v\n", rerr)
+		code := errors.GetCode(rerr)
 		if code <= 0 {
 			code = 125
 		}
