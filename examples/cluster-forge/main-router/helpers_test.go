@@ -57,3 +57,24 @@ func TestHostnameHelpers(t *testing.T) {
 		t.Errorf("fullHostname = %q", got)
 	}
 }
+
+func TestBoolDefault(t *testing.T) {
+	cases := []struct {
+		in       string
+		fallback bool
+		want     bool
+	}{
+		{"", true, true},
+		{"", false, false},
+		{"true", false, true},
+		{"false", true, false},
+		{"yes", false, true},
+		{"no", true, false},
+		{"bogus", true, true},
+	}
+	for _, c := range cases {
+		if got := boolDefault(c.in, c.fallback); got != c.want {
+			t.Errorf("boolDefault(%q, %v) = %v, want %v", c.in, c.fallback, got, c.want)
+		}
+	}
+}

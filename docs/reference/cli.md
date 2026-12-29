@@ -266,10 +266,11 @@ Usage:
 | Flag | 类型 | 说明 |
 |---|---|---|
 | `--account` | `string` | SLURM account (default from backend config) |
-| `--cpu-only` | `string` | CPU-only nodes: yes/true (default from backend config) |
+| `--cpu-only` | `bool` | CPU-only nodes (default from backend config) |
 | `--group-spec` | `string` | Group spec: prefix:group_size:num_groups, e.g. d:24:2 |
 | `-h, --help` | `—` | help for allocate |
 | `--min-tmp-gb` | `int` | Min /tmp space in GB (default from backend config) |
+| `--min-tmpfs-gb` | `int` | Min tmpfs space in GB (default from backend config) |
 | `--partition` | `string` | SLURM partition (default from backend config) |
 | `--time-limit` | `string` | SLURM walltime (default from backend config) |
 
@@ -515,7 +516,7 @@ Usage:
 
 ## `scalebox cluster update`
 
-Update editable cluster fields. Only fields explicitly given are changed. Editable: label, comment, backend defaults (partition, account, time_limit, cpu_only, min_tmp_gb, group_index_width, node_index_width). Name/type/grpc_server/status and backend type/image are not editable.
+Update editable cluster fields. Only fields explicitly given are changed. Editable: label, comment, backend defaults (partition, account, time_limit, cpu_only, min_tmp_gb, min_tmpfs_gb, group_index_width, node_index_width). Name/type/grpc_server/status and backend type/image are not editable.
 
 ```text
 Usage:
@@ -528,11 +529,12 @@ Usage:
 |---|---|---|
 | `--account` | `string` | Backend default account |
 | `--comment` | `string` | Cluster comment |
-| `--cpu-only` | `string` | Backend default cpu_only (yes/no) |
+| `--cpu-only` | `bool` | Backend default cpu_only |
 | `--group-index-width` | `int` | Backend group index width (1-10) |
 | `-h, --help` | `—` | help for update |
 | `--label` | `string` | Cluster label |
 | `--min-tmp-gb` | `int` | Backend default min_tmp_gb |
+| `--min-tmpfs-gb` | `int` | Backend default min_tmpfs_gb |
 | `--node-index-width` | `int` | Backend node index width (1-10) |
 | `--partition` | `string` | Backend default partition |
 | `--time-limit` | `string` | Backend default time limit |

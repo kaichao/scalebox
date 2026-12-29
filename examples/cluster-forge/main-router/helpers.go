@@ -143,27 +143,6 @@ func fallbackGroup() string {
 	return v
 }
 
-func nextHostname(ctx context.Context, clusterName, group string, width int) (string, error) {
-	hostnames, err := store.HostnamesInGroup(ctx, clusterName, group)
-	if err != nil {
-		return "", err
-	}
-	used := make(map[int]bool, len(hostnames))
-	for _, hn := range hostnames {
-		short := shortHostname(hn)
-		suffix := strings.TrimPrefix(short, group+"-")
-		idx, err := strconv.Atoi(suffix)
-		if err == nil {
-			used[idx] = true
-		}
-	}
-	for i := 0; ; i++ {
-		if !used[i] {
-			return fmt.Sprintf("%s-%0*d.%s", group, width, i, clusterName), nil
-		}
-	}
-}
-
 func buildHostParams(headers map[string]string, jobName, group string, cluster *store.Cluster) string {
 	params := make(map[string]string)
 	if alloc := cluster.FindAllocationByGroup(group); alloc != nil {
@@ -243,4 +222,42 @@ func backendAccount(c *store.Cluster) string {
 		return ""
 	}
 	return c.Backend.Account
+}
+
+func boolDefault(s string, fallback bool) bool {
+	s = strings.TrimSpace(strings.ToLower(s))
+	if s == "" {
+		return fallback
+	}
+	if b, err := strconv.ParseBool(s); err == nil {
+		return b
+	}
+	switch s {
+	case "yes", "y", "on":
+		return true
+	case "no", "n", "off":
+		return false
+	}
+	return fallback
+}
+
+func backendCpuOnly(c *store.Cluster) bool {
+	if c.Backend == nil {
+		return false
+	}
+	return c.Backend.CpuOnly
+}
+
+func backendMinTmpGb(c *store.Cluster) int {
+	if c.Backend == nil {
+		return 0
+	}
+	return c.Backend.MinTmpGb
+}
+
+func backendMinTmpfsGb(c *store.Cluster) int {
+	if c.Backend == nil {
+		return 0
+	}
+	return c.Backend.MinTmpfsGb
 }

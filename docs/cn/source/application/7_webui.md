@@ -209,7 +209,7 @@ Clusters 入口管理集群基础设施（Cluster / Host / 动态分配 / cluste
 #### Settings（仅 admin）
 
 - 编辑集群 `label` / `comment`；
-- 编辑 backend 默认值（partition、account、time_limit、cpu_only、min_tmp_gb、group_index_width、node_index_width）；
+- 编辑 backend 默认值（partition、account、time_limit、cpu_only、min_tmp_gb、min_tmpfs_gb、group_index_width、node_index_width）；
 - 管理 `t_cluster.parameters`（新增/编辑/移除；空值移除键）；
 - **Danger Zone**：`Delete Cluster`（需输入集群名确认），保留 App/Module（detach 并将状态置为 PAUSED），删除该集群的 hosts。
 

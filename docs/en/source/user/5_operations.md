@@ -218,7 +218,7 @@ Hosts fall into two categories:
 | `partition` / `account` / `time_limit` | Default job submission values, overridable on allocate |
 | `image` | Node image/SIF path (usually supplied via environment variable) |
 | `group_index_width` / `node_index_width` | Width of group/node index in hostnames, default 2 |
-| `cpu_only` / `min_tmp_gb` | Filter metadata passed with allocation requests (actual filtering depends on backend) |
+| `cpu_only` / `min_tmp_gb` / `min_tmpfs_gb` | Filter metadata passed with allocation requests (`cpu_only` is bool; actual filtering depends on backend) |
 
 See `examples/cluster-forge/README.md` for building and deploying the cluster-forge App and node-agent.
 

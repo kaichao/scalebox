@@ -212,9 +212,9 @@ p419 P1-5 验证（2026-12-26）：新建 `u00`/`u01`（2×2 节点）、`u02`�
 - group 释放：复测确认 `main-router` 同时取消组作业与 host renew 替换作业（`release group=<g>
   host-job=<短主机名> status=cancelled`，`cancelled=2`），不再遗留 `r00-00`/`r01-00` 替换作业；
 - `Host.Parameters` 嵌套 `services`/`metrics`：REST ListHosts 与 CLI `host show` 复测均完整输出；
-- cluster renew：先 release（scancel 旧作业）再 allocate 同名组；新节点按组内最小未使用序号分配
-  新 hostname（本例 `u03-02`/`u03-03`，旧 `u03-00`/`u03-01` 保留 OFF），allocations 保留 released 旧行与
-  allocated 新行；
+- cluster renew：先 release（scancel 旧作业）再 allocate 同名组；新节点 `slot-on` 回收组内最小可用
+  hostname 并复用原 `t_host` 行（如 `d00-00`/`d00-01`，不再产生递增的新 hostname），allocations 保留
+  released 旧行与 allocated 新行；
 - P2 周期上报与按需 `collect-metrics`（CLI/REST）均成功，`services`/`metrics` 写入快照。
 
 完整记录（含时间戳、任务 ID、SQL 证据）见 go-scalebox 仓库 `docs/cluster-admin.md` 的「P1-5 真实验证记录」。
@@ -229,7 +229,7 @@ p419 P1-5 验证（2026-12-26）：新建 `u00`/`u01`（2×2 节点）、`u02`�
 - **容器内主机名**：Slurm `srun` 下容器 `$HOSTNAME` 可能沿用批处理节点名，`setup.sh` 通过 `ssh localhost hostname` 获取真实节点名，失败时回退 `hostname`。
 - **Slurm 作业信息获取**：`setup.sh` 在计算节点上通过 `ssh localhost scontrol show job "$SLURM_JOB_ID"` 读取 `EndTime` 与 `TresPerNode`；若无法获取 DCU 数则回退 `rocm-smi`。p419 上 `TresPerNode=gres:dcu:4` 表示每节点 4 张 DCU。
 - **`SLURM_SBATCH_OPTIONS`**：按原样追加到 `sbatch` 命令，由运维人员保证内容可信；p419 需要 `--gres=dcu:4`、`--mem=105G` 等资源选项。
-- **`cpu_only` / `min_tmp_gb`**：当前会随请求传递并记录在 allocation 元数据中，Slurm 后端本身不消费这两个字段，资源限制由 `SLURM_SBATCH_OPTIONS` 控制。
+- **`cpu_only` / `min_tmp_gb` / `min_tmpfs_gb`**：当前会随请求传递并记录在 allocation 元数据中（`cpu_only` 为 bool），Slurm 后端本身不消费这些字段，资源限制由 `SLURM_SBATCH_OPTIONS` 控制。
 
 ## 八、目录
 

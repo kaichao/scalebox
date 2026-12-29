@@ -14,7 +14,7 @@ import (
 // actionAllocate handles tasks sent by `scalebox cluster allocate`:
 // body = group-allocate_<prefix>-<timestamp>,
 // headers = cluster, action=allocate, groups=<prefix>:<from>:<to>:<group_size>,
-// time_limit, partition, account, cpu_only, min_tmp_gb.
+// time_limit, partition, account, cpu_only, min_tmp_gb, min_tmpfs_gb.
 func actionAllocate(body string, headers map[string]string) error {
 	ctx := context.Background()
 
@@ -55,17 +55,12 @@ func actionAllocate(body string, headers map[string]string) error {
 	partition := firstNonEmpty(headers["partition"], backendPartition(c), envOr("PARTITION"))
 	account := firstNonEmpty(headers["account"], backendAccount(c))
 	timeLimit := firstNonEmpty(headers["time_limit"], backendTimeLimit(c), envOr("TIME_LIMIT"))
-	cpuOnly := firstNonEmpty(headers["cpu_only"], func() string {
-		if c.Backend == nil {
-			return ""
-		}
-		return c.Backend.CpuOnly
-	}())
+	cpuOnly := boolDefault(headers["cpu_only"], backendCpuOnly(c))
 	minTmpGb := atoiDefault(headers["min_tmp_gb"], func() int {
-		if c.Backend == nil {
-			return 0
-		}
-		return c.Backend.MinTmpGb
+		return backendMinTmpGb(c)
+	}())
+	minTmpfsGb := atoiDefault(headers["min_tmpfs_gb"], func() int {
+		return backendMinTmpfsGb(c)
 	}())
 
 	width := c.GroupIndexWidth()
@@ -73,15 +68,16 @@ func actionAllocate(body string, headers map[string]string) error {
 	for idx := from; idx <= to; idx++ {
 		groupName := formatGroupName(prefix, idx, width)
 		req := backend.SubmitRequest{
-			Cluster:   clusterName,
-			JobName:   groupName,
-			NumNodes:  groupSize,
-			Partition: partition,
-			Account:   account,
-			TimeLimit: timeLimit,
-			Command:   nodeAgentCmd,
-			CpuOnly:   cpuOnly,
-			MinTmpGb:  minTmpGb,
+			Cluster:    clusterName,
+			JobName:    groupName,
+			NumNodes:   groupSize,
+			Partition:  partition,
+			Account:    account,
+			TimeLimit:  timeLimit,
+			Command:    nodeAgentCmd,
+			CpuOnly:    cpuOnly,
+			MinTmpGb:   minTmpGb,
+			MinTmpfsGb: minTmpfsGb,
 		}
 		res, err := b.Submit(ctx, req)
 		if err != nil {

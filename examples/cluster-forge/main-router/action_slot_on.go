@@ -56,19 +56,15 @@ func actionSlotOn(body string, headers map[string]string) error {
 		}
 	}
 
-	var formalHostname, group string
+	var fixedHostname, group string
 	switch {
 	case jobName == "":
 		// Legacy/manual path without Slurm metadata.
 		group = fallbackGroup()
-		formalHostname, err = pickHostname(ctx, clusterName, group, host.Hostname, c.NodeIndexWidth())
-		if err != nil {
-			return err
-		}
 	case strings.Contains(jobName, "-"):
 		// host renew: job name is the short hostname, e.g. d00-01
 		short := shortHostname(jobName)
-		formalHostname = fullHostname(short, clusterName)
+		fixedHostname = fullHostname(short, clusterName)
 		if i := strings.LastIndex(short, "-"); i > 0 {
 			group = short[:i]
 		} else {
@@ -77,10 +73,6 @@ func actionSlotOn(body string, headers map[string]string) error {
 	default:
 		// group allocation: job name is the group name, e.g. d00
 		group = jobName
-		formalHostname, err = pickHostname(ctx, clusterName, group, host.Hostname, c.NodeIndexWidth())
-		if err != nil {
-			return err
-		}
 	}
 
 	slotID := 0
@@ -89,7 +81,9 @@ func actionSlotOn(body string, headers map[string]string) error {
 	}
 
 	paramsJSON := buildHostParams(headers, jobName, group, c)
-	if err := store.UpdateFormalHost(ctx, host.ID, slotID, formalHostname, ip, group, paramsJSON); err != nil {
+	formalHostname, err := store.UpdateFormalHost(ctx, host.ID, slotID,
+		fixedHostname, clusterName, group, c.NodeIndexWidth(), ip, paramsJSON)
+	if err != nil {
 		return err
 	}
 
@@ -98,17 +92,4 @@ func actionSlotOn(body string, headers map[string]string) error {
 	logrus.Infof("registered host: cluster=%s ip=%s hostname=%s group=%s slot=%s job=%s",
 		clusterName, ip, formalHostname, group, body, jobName)
 	return nil
-}
-
-// pickHostname reuses an existing group hostname for the same host, or assigns
-// the next free "<group>-<NN>.<cluster>".
-func pickHostname(ctx context.Context, clusterName, group, current string, width int) (string, error) {
-	if current != "" {
-		short := shortHostname(current)
-		rest := strings.TrimPrefix(short, group+"-")
-		if rest != short && rest != "" {
-			return fullHostname(current, clusterName), nil
-		}
-	}
-	return nextHostname(ctx, clusterName, group, width)
 }

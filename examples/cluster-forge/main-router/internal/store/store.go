@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kaichao/gopkg/errors"
 	"github.com/kaichao/scalebox/pkg/postgres"
@@ -20,11 +22,12 @@ type BackendConfig struct {
 	Image           string `json:"image"`
 	GroupIndexWidth int    `json:"group_index_width"`
 	NodeIndexWidth  int    `json:"node_index_width"`
-	CpuOnly         string `json:"cpu_only"`
+	CpuOnly         bool   `json:"cpu_only"`
 	MinTmpGb        int    `json:"min_tmp_gb"`
+	MinTmpfsGb      int    `json:"min_tmpfs_gb"`
 }
 
-// GroupAlloc mirrors one entry of t_cluster.allocations JSONB.
+// GroupAlloc mirrors one entry of t_cluster_allocation.
 type GroupAlloc struct {
 	GroupName      string `json:"group_name"`
 	Partition      string `json:"partition"`
@@ -34,8 +37,9 @@ type GroupAlloc struct {
 	Status         string `json:"status"`
 	CreatedAt      string `json:"created_at"`
 	ReleasedAt     string `json:"released_at"`
-	CpuOnly        string `json:"cpu_only"`
+	CpuOnly        bool   `json:"cpu_only"`
 	MinTmpGb       int    `json:"min_tmp_gb"`
+	MinTmpfsGb     int    `json:"min_tmpfs_gb"`
 	AllocateTaskID int64  `json:"allocate_task_id"`
 }
 
@@ -114,10 +118,10 @@ func GetCluster(ctx context.Context, clusterName string) (*Cluster, error) {
 	if db == nil {
 		return nil, errors.E(10, "database is not available")
 	}
-	var backendText, allocationsText string
+	var backendText string
 	err := db.QueryRowContext(ctx,
-		`SELECT COALESCE(backend::text, ''), COALESCE(allocations::text, '[]')
-		 FROM t_cluster WHERE name = $1`, clusterName).Scan(&backendText, &allocationsText)
+		`SELECT COALESCE(backend::text, '') FROM t_cluster WHERE name = $1`,
+		clusterName).Scan(&backendText)
 	if err != nil {
 		return nil, errors.WrapE(err, 10, "query cluster",
 			"cluster", clusterName)
@@ -131,11 +135,40 @@ func GetCluster(ctx context.Context, clusterName string) (*Cluster, error) {
 				"cluster", clusterName, "backend", s)
 		}
 	}
-	if s := strings.TrimSpace(allocationsText); s != "" && s != "null" {
-		if err := json.Unmarshal([]byte(s), &c.Allocations); err != nil {
-			return nil, errors.WrapE(err, 10, "parse cluster allocations",
-				"cluster", clusterName, "allocations", s)
+
+	rows, err := db.QueryContext(ctx,
+		`SELECT group_name, partition, account, time_limit, num_nodes, status,
+		        created_at, released_at, cpu_only, min_tmp_gb, min_tmpfs_gb,
+		        allocate_task_id
+		   FROM t_cluster_allocation
+		  WHERE cluster = $1
+		  ORDER BY id`, clusterName)
+	if err != nil {
+		return nil, errors.WrapE(err, 10, "query cluster allocations",
+			"cluster", clusterName)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			a          GroupAlloc
+			createdAt  time.Time
+			releasedAt sql.NullTime
+		)
+		if err := rows.Scan(&a.GroupName, &a.Partition, &a.Account, &a.TimeLimit,
+			&a.NumNodes, &a.Status, &createdAt, &releasedAt,
+			&a.CpuOnly, &a.MinTmpGb, &a.MinTmpfsGb, &a.AllocateTaskID); err != nil {
+			return nil, errors.WrapE(err, 10, "scan cluster allocation",
+				"cluster", clusterName)
 		}
+		a.CreatedAt = createdAt.UTC().Format(time.RFC3339)
+		if releasedAt.Valid {
+			a.ReleasedAt = releasedAt.Time.UTC().Format(time.RFC3339)
+		}
+		c.Allocations = append(c.Allocations, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.WrapE(err, 10, "iterate cluster allocations",
+			"cluster", clusterName)
 	}
 	return c, nil
 }
@@ -221,37 +254,6 @@ func FindHostByIP(ctx context.Context, clusterName, ip string) (*HostInfo, error
 	return h, nil
 }
 
-// HostnamesInGroup returns hostnames of the cluster whose short name matches
-// "<group>-*".
-func HostnamesInGroup(ctx context.Context, clusterName, group string) ([]string, error) {
-	db := postgres.GetDB()
-	if db == nil {
-		return nil, errors.E(10, "database is not available")
-	}
-	rows, err := db.QueryContext(ctx,
-		`SELECT COALESCE(hostname, '') FROM t_host
-		 WHERE cluster = $1 AND hostname IS NOT NULL AND hostname <> ''
-		   AND hostname LIKE $2`,
-		clusterName, group+"-%")
-	if err != nil {
-		return nil, errors.WrapE(err, 10, "query hosts in group",
-			"cluster", clusterName, "group", group)
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var hn string
-		if err := rows.Scan(&hn); err != nil {
-			return nil, errors.WrapE(err, 10, "scan hostname")
-		}
-		out = append(out, hn)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, errors.WrapE(err, 10, "iterate hostnames")
-	}
-	return out, nil
-}
-
 // HostJobNamesInGroup returns short hostnames in the group whose current node
 // was launched by a host-renew replacement job (slurm_job_name equals the
 // short hostname, e.g. u02-00). These jobs are named after the host instead of
@@ -289,21 +291,92 @@ func HostJobNamesInGroup(ctx context.Context, clusterName, group string) ([]stri
 	return out, nil
 }
 
-// UpdateFormalHost assigns formalHostname to the newly registered host row
-// (hostID). When another row already owns the formal hostname (e.g. a PENDING
-// host being renewed), that row is reused and the new placeholder row is
-// removed. The slot registered for the new node (slotID) is re-pointed to the
-// formal hostname and the host row records node_slot=slotID.
-func UpdateFormalHost(ctx context.Context, hostID, slotID int, formalHostname, ip, group, paramsJSON string) error {
+// UpdateFormalHost resolves the formal hostname for the newly registered host
+// row (hostID) and updates it inside one transaction. An empty formalHostname
+// picks the lowest free "<group>-<NN>" index among currently active hosts
+// (ON/PENDING/DRAINING), so group renew recycles released hostnames instead of
+// growing new ones; a fixed formalHostname is used for host-level renew.
+//
+// The transaction holds an advisory lock on (cluster, group) so concurrent
+// node callbacks cannot claim the same hostname. When another row already owns
+// the formal hostname (released/OFF history or PENDING host being renewed),
+// that row is reused and the new placeholder row is removed; the slot
+// registered for the new node (slotID) is re-pointed to the formal hostname.
+func UpdateFormalHost(ctx context.Context, hostID, slotID int, formalHostname, clusterName, group string, width int, ip, paramsJSON string) (string, error) {
 	db := postgres.GetDB()
 	if db == nil {
-		return errors.E(10, "database is not available")
+		return "", errors.E(10, "database is not available")
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return errors.WrapE(err, 10, "begin update formal host tx")
+		return "", errors.WrapE(err, 10, "begin update formal host tx")
 	}
 	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx,
+		`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`,
+		clusterName, group); err != nil {
+		return "", errors.WrapE(err, 10, "lock host group",
+			"cluster", clusterName, "group", group)
+	}
+
+	var current string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COALESCE(hostname, '') FROM t_host WHERE id = $1 FOR UPDATE`,
+		hostID).Scan(&current); err != nil {
+		if err == sql.ErrNoRows {
+			return "", errors.E(10, "host row not found", "host-id", hostID)
+		}
+		return "", errors.WrapE(err, 10, "lock host row", "host-id", hostID)
+	}
+
+	if formalHostname == "" {
+		short := shortHost(current)
+		if current != "" && strings.HasPrefix(short, group+"-") {
+			formalHostname = fullHost(current, clusterName)
+		} else {
+			rows, err := tx.QueryContext(ctx,
+				`SELECT COALESCE(hostname, '') FROM t_host
+				 WHERE cluster = $1 AND id <> $2
+				   AND hostname IS NOT NULL AND hostname <> ''
+				   AND status IN ('ON', 'PENDING', 'DRAINING')
+				   AND hostname LIKE $3`,
+				clusterName, hostID, group+"-%")
+			if err != nil {
+				return "", errors.WrapE(err, 10, "query active hostnames in group",
+					"cluster", clusterName, "group", group)
+			}
+			used := make(map[int]bool)
+			for rows.Next() {
+				var hn string
+				if err := rows.Scan(&hn); err != nil {
+					rows.Close()
+					return "", errors.WrapE(err, 10, "scan active hostname")
+				}
+				s := shortHost(hn)
+				suffix := strings.TrimPrefix(s, group+"-")
+				if suffix == s {
+					continue
+				}
+				if idx, err := strconv.Atoi(suffix); err == nil {
+					used[idx] = true
+				}
+			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return "", errors.WrapE(err, 10, "iterate active hostnames in group")
+			}
+			rows.Close()
+			if width <= 0 {
+				width = 2
+			}
+			idx := 0
+			for used[idx] {
+				idx++
+			}
+			formalHostname = fmt.Sprintf("%s-%0*d.%s", group, width, idx, clusterName)
+		}
+	}
 
 	var formalID int
 	err = tx.QueryRowContext(ctx,
@@ -329,7 +402,7 @@ func UpdateFormalHost(ctx context.Context, hostID, slotID int, formalHostname, i
 				formalHostname, strconv.Itoa(hostID), slotID)
 		}
 	case err != nil:
-		return errors.WrapE(err, 10, "query formal host",
+		return "", errors.WrapE(err, 10, "query formal host",
 			"hostname", formalHostname)
 	default:
 		_, err = tx.ExecContext(ctx,
@@ -352,11 +425,25 @@ func UpdateFormalHost(ctx context.Context, hostID, slotID int, formalHostname, i
 		}
 	}
 	if err != nil {
-		return errors.WrapE(err, 10, "update formal host",
+		return "", errors.WrapE(err, 10, "update formal host",
 			"hostname", formalHostname, "ip", ip, "group", group)
 	}
 	if err := tx.Commit(); err != nil {
-		return errors.WrapE(err, 10, "commit update formal host")
+		return "", errors.WrapE(err, 10, "commit update formal host")
 	}
-	return nil
+	return formalHostname, nil
+}
+
+func shortHost(hostname string) string {
+	if i := strings.Index(hostname, "."); i >= 0 {
+		return hostname[:i]
+	}
+	return hostname
+}
+
+func fullHost(hostname, cluster string) string {
+	if strings.Contains(hostname, ".") {
+		return hostname
+	}
+	return hostname + "." + cluster
 }

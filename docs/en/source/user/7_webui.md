@@ -150,7 +150,7 @@ The Clusters entry manages infrastructure (clusters, hosts, dynamic allocations 
 #### Settings (admin only)
 
 - Edit cluster `label` / `comment`;
-- Edit backend defaults (partition, account, time_limit, cpu_only, min_tmp_gb, group_index_width, node_index_width);
+- Edit backend defaults (partition, account, time_limit, cpu_only, min_tmp_gb, min_tmpfs_gb, group_index_width, node_index_width);
 - Manage `t_cluster.parameters` (add/edit/remove; empty value removes the key);
 - **Danger Zone**: `Delete Cluster` (requires typing the cluster name) preserves Apps/Modules (detached and set to PAUSED) and deletes the cluster's hosts.
 

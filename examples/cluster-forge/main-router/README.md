@@ -12,13 +12,13 @@ cluster-forge 的主路由模块，负责集群动态节点的申请、替换、
 
 | action | body | 关键 headers | 行为 |
 | --- | --- | --- | --- |
-| `allocate` | `group-allocate_<prefix>-<timestamp>` | `cluster`、`groups=<prefix>:<from>:<to>:<group_size>`、`partition`、`account`、`time_limit`、`cpu_only`、`min_tmp_gb` | 展开 `from..to` 每个组，逐组提交一个 Slurm 作业（job-name 为组名，如 `t02`） |
+| `allocate` | `group-allocate_<prefix>-<timestamp>` | `cluster`、`groups=<prefix>:<from>:<to>:<group_size>`、`partition`、`account`、`time_limit`、`cpu_only`、`min_tmp_gb`、`min_tmpfs_gb` | 展开 `from..to` 每个组，逐组提交一个 Slurm 作业（job-name 为组名，如 `t02`） |
 | `renew` | `host-renew_<hostname>-<timestamp>` | `cluster`、`hostname`、`partition`、`time_limit` | 提交 1 个节点的替换作业，job-name 为短主机名（如 `t02-01`） |
 | `release` | `release-<kind>-<target>-<timestamp>` | `cluster`、`target`、`target_kind`（`group`/`all`）、`groups`（逗号分隔组名） | group/all：逐组执行 `scancel --name=<group>`，并取消组内主机对应的续期替换作业（`scancel --name=<短主机名>`）；host 级不经过 main-router（control plane 仅置 host OFF，node-agent 心跳收到 `host_status=OFF` 后自行退出；若仍收到 host 任务则仅记录、不取消） |
 | `slot-on` | `SLOT_ID` | `action=slot-on`、`from_ip`、`hostname`、`slurm_job_id`、`slurm_end_time`、`max_sleep_count`、`num_of_dcu`、`extra_headers` 等 | 解析 Slurm 作业名，更新 `t_host` 的正式 hostname、分组与参数，并关联 `t_slot` |
 | `slot-off` | — | `action=slot-off` | 空操作（host 状态由控制面维护） |
 
-`allocate` 的默认参数优先级：`headers` > `t_cluster.backend` > 环境变量（`PARTITION` / `TIME_LIMIT`）；`renew` 优先复用该主机所在 allocation 记录中的 `partition` / `account` / `time_limit` / `cpu_only` / `min_tmp_gb`，缺失时再回退 header、`t_cluster.backend` 与环境变量。
+`allocate` 的默认参数优先级：`headers` > `t_cluster.backend` > 环境变量（`PARTITION` / `TIME_LIMIT`）；`renew` 优先复用该主机所在 `t_cluster_allocation` 记录中的 `partition` / `account` / `time_limit` / `cpu_only` / `min_tmp_gb` / `min_tmpfs_gb`，缺失时再回退 header、`t_cluster.backend` 与环境变量。
 
 `allocate` 输出示例：
 
@@ -103,15 +103,16 @@ release host=t02-01.p419 status=node-agent-exit: host is OFF; node-agent exits v
 | `SLURM_SSH_TIMEOUT_SECONDS` | SSH 命令超时，默认 `60` |
 | `HOSTS_ALLOC` | 无 Slurm 信息时的兼容回退组前缀，默认 `n` |
 
-`t_cluster.backend` 中的 `partition` / `account` / `time_limit` / `group_index_width` / `node_index_width` / `cpu_only` / `min_tmp_gb` 会作为参数缺省值与命名宽度来源。`cpu_only` / `min_tmp_gb` 当前仅随请求传递并保存在 allocation 元数据，Slurm 后端不直接消费，资源限制由 `SLURM_SBATCH_OPTIONS` 控制。
+`t_cluster.backend` 中的 `partition` / `account` / `time_limit` / `group_index_width` / `node_index_width` / `cpu_only`（bool） / `min_tmp_gb` / `min_tmpfs_gb` 会作为参数缺省值与命名宽度来源。`cpu_only` / `min_tmp_gb` / `min_tmpfs_gb` 当前仅随请求传递并保存在 allocation 元数据，Slurm 后端不直接消费，资源限制由 `SLURM_SBATCH_OPTIONS` 控制。
 
 `app.yaml` 中 `main-router` 的 `environments` 透传上述配置；未配置的环境变量会回退到模块默认值。
 
 ## 四、数据库交互
 
-- `t_cluster`：读取 `backend`、`allocations`（用于 hostname 分组、续期参数）；
+- `t_cluster`：读取 `backend`（含 bool `cpu_only`、`min_tmp_gb`/`min_tmpfs_gb`）；
 - `t_module`：读取本 app 内 `node-agent` 的 `command`，作为 Slurm 节点上的启动命令；
-- `t_host`：`slot-on` 时通过事务更新 `hostname` / `group_id` / `ip_addr` / `parameters` / `status` / `node_slot`；续期替换时复用原正式 host 行并删除占位行；
+- `t_cluster_allocation`：读取 allocation（用于 hostname 分组、续期参数）；
+- `t_host`：`slot-on` 时通过事务更新 `hostname` / `group_id` / `ip_addr` / `parameters` / `status` / `node_slot`；组续期回收组内当前非活动（非 ON/PENDING/DRAINING）的最小序号 hostname，续期替换时复用原正式 host 行并删除占位行（事务内对 `(cluster, group)` 加 advisory lock 防并发重名）；
 - `t_slot`：`slot-on` 时把本次 node-agent 注册的 slot 的 `host` 更新为正式 hostname（如 `t02-00.p419`），host 行记录 `node_slot=slotID`。
 
 ## 五、构建
@@ -158,6 +159,6 @@ type Backend interface {
 }
 ```
 
-`SubmitRequest` 字段：`Cluster`、`JobName`、`NumNodes`、`Partition`、`Account`、`TimeLimit`、`Command`、`CpuOnly`、`MinTmpGb`。
+`SubmitRequest` 字段：`Cluster`、`JobName`、`NumNodes`、`Partition`、`Account`、`TimeLimit`、`Command`、`CpuOnly`（bool）、`MinTmpGb`、`MinTmpfsGb`。
 
 新增后端时实现该接口并在 `backend.New` 中按 `cluster.backend.type` 分发。

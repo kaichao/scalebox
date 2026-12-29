@@ -207,7 +207,7 @@ Host 按来源分为两类：
 | `partition` / `account` / `time_limit` | 提交作业的默认值，可在 allocate 时覆盖 |
 | `image` | 节点镜像/SIF 路径（通常来自环境变量） |
 | `group_index_width` / `node_index_width` | 组序号/节点序号宽度，默认 2 |
-| `cpu_only` / `min_tmp_gb` | 随分配请求传递并记录的筛选元数据（是否实际筛选取决于后端） |
+| `cpu_only` / `min_tmp_gb` / `min_tmpfs_gb` | 随分配请求传递并记录的筛选元数据（`cpu_only` 为 bool；是否实际筛选取决于后端） |
 
 cluster-forge 应用的构建、部署与环境变量说明见 `examples/cluster-forge/README.md`。
 

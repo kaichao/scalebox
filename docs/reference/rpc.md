@@ -1012,8 +1012,9 @@
 | `ClusterBackend` | `image` | `string` | 5 |  |
 | `ClusterBackend` | `group_index_width` | `int32` | 6 |  |
 | `ClusterBackend` | `node_index_width` | `int32` | 7 |  |
-| `ClusterBackend` | `cpu_only` | `string` | 8 |  |
+| `ClusterBackend` | `cpu_only` | `bool` | 8 |  |
 | `ClusterBackend` | `min_tmp_gb` | `int32` | 9 |  |
+| `ClusterBackend` | `min_tmpfs_gb` | `int32` | 10 |  |
 | `ClusterAllocation` | `group_name` | `string` | 1 |  |
 | `ClusterAllocation` | `partition` | `string` | 2 |  |
 | `ClusterAllocation` | `account` | `string` | 3 |  |
@@ -1022,8 +1023,9 @@
 | `ClusterAllocation` | `status` | `string` | 6 | persisted: allocated | released | failed |
 | `ClusterAllocation` | `created_at` | `string` | 7 |  |
 | `ClusterAllocation` | `released_at` | `string` | 8 |  |
-| `ClusterAllocation` | `cpu_only` | `string` | 9 |  |
+| `ClusterAllocation` | `cpu_only` | `bool` | 9 |  |
 | `ClusterAllocation` | `min_tmp_gb` | `int32` | 10 |  |
+| `ClusterAllocation` | `min_tmpfs_gb` | `int32` | 23 |  |
 | `ClusterAllocation` | `state` | `string` | 11 | Requested | Active | Partial | Released | Failed |
 | `ClusterAllocation` | `hosts_total` | `int32` | 12 |  |
 | `ClusterAllocation` | `hosts_on` | `int32` | 13 |  |
@@ -1202,8 +1204,9 @@
 | `AllocateClusterRequest` | `partition` | `string` | 3 |  |
 | `AllocateClusterRequest` | `account` | `string` | 4 |  |
 | `AllocateClusterRequest` | `time_limit` | `string` | 5 |  |
-| `AllocateClusterRequest` | `cpu_only` | `string` | 6 |  |
+| `AllocateClusterRequest` | `cpu_only` | `bool` | 6 | optional |
 | `AllocateClusterRequest` | `min_tmp_gb` | `int32` | 7 |  |
+| `AllocateClusterRequest` | `min_tmpfs_gb` | `int32` | 8 |  |
 | `AllocateClusterResponse` | `num_groups` | `int32` | 1 |  |
 | `AllocateClusterResponse` | `group_names` | `string (repeated)` | 2 |  |
 | `AllocateClusterResponse` | `allocations` | `ClusterAllocation (repeated)` | 3 |  |

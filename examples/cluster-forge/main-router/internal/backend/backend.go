@@ -10,15 +10,16 @@ import (
 // SubmitRequest describes one node allocation request sent to an external
 // resource manager.
 type SubmitRequest struct {
-	Cluster   string
-	JobName   string
-	NumNodes  int
-	Partition string
-	Account   string
-	TimeLimit string
-	Command   string
-	CpuOnly   string
-	MinTmpGb  int
+	Cluster    string
+	JobName    string
+	NumNodes   int
+	Partition  string
+	Account    string
+	TimeLimit  string
+	Command    string
+	CpuOnly    bool
+	MinTmpGb   int
+	MinTmpfsGb int
 }
 
 // SubmitResult is returned after a job is submitted successfully.

@@ -59,26 +59,29 @@ func actionRenew(body string, headers map[string]string) error {
 	partition := firstNonEmpty(headers["partition"], backendPartition(c), envOr("PARTITION"))
 	account := firstNonEmpty(headers["account"], backendAccount(c))
 	timeLimit := firstNonEmpty(headers["time_limit"], backendTimeLimit(c), envOr("TIME_LIMIT"))
-	cpuOnly := ""
-	minTmpGb := 0
+	cpuOnly := backendCpuOnly(c)
+	minTmpGb := backendMinTmpGb(c)
+	minTmpfsGb := backendMinTmpfsGb(c)
 	if alloc != nil {
 		partition = firstNonEmpty(alloc.Partition, partition)
 		account = firstNonEmpty(alloc.Account, account)
 		timeLimit = firstNonEmpty(alloc.TimeLimit, timeLimit)
 		cpuOnly = alloc.CpuOnly
 		minTmpGb = alloc.MinTmpGb
+		minTmpfsGb = alloc.MinTmpfsGb
 	}
 
 	req := backend.SubmitRequest{
-		Cluster:   clusterName,
-		JobName:   shortName,
-		NumNodes:  1,
-		Partition: partition,
-		Account:   account,
-		TimeLimit: timeLimit,
-		Command:   nodeAgentCmd,
-		CpuOnly:   cpuOnly,
-		MinTmpGb:  minTmpGb,
+		Cluster:    clusterName,
+		JobName:    shortName,
+		NumNodes:   1,
+		Partition:  partition,
+		Account:    account,
+		TimeLimit:  timeLimit,
+		Command:    nodeAgentCmd,
+		CpuOnly:    cpuOnly,
+		MinTmpGb:   minTmpGb,
+		MinTmpfsGb: minTmpfsGb,
 	}
 	res, err := b.Submit(ctx, req)
 	if err != nil {
