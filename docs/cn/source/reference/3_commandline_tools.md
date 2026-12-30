@@ -72,6 +72,14 @@ scalebox app delete --app-id N
 `scalebox queue` 提供跨集群应用通信：`ls`、`peek`、`pull`、`push`、`purge`。
 参数与优先级规则见 CLI 参考的 `scalebox queue` 章节。
 
+### 路径与容量（vpath）
+
+`scalebox vpath` 提供多根路径映射与容量管理：`validate`、`show`、`get-real-path`、
+`records`、`status`、`reconcile`、`release`、`delete`。配置 schema、状态命名和维护约束见
+[vpath 参考](https://github.com/kaichao/scalebox/blob/dev/docs/reference/vpath.md)；
+`delete`/`release`/`reconcile` 是维护窗口单写者操作，不要与 router 分配并发，
+物理删除仅在维护窗口使用 `scalebox vpath delete --yes`。
+
 ## 3.3 语义补充
 
 ### 3.3.1 `scalebox run` 参数

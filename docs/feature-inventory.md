@@ -464,13 +464,13 @@
 | 20 | I/O 计量文件 | 连字符文件名：`input-files.txt`、`output-files.txt`、`removed-files.txt`、`network-files.txt`、`extras.yaml`；平台汇总到 `t_task_exec`；调试信息追加 `auxout.txt` | modules/README §一 | feature | 补充 §2.5 |
 | 21 | `tmpfs_workdir` | `slot_options: tmpfs_workdir` 把工作目录放 tmpfs，避开 `/tmp` 清理；大文件场景要核对容量 | app/app.yaml | reference | 补充 |
 
-### C.5 存储虚拟化与 gRPC（项目私有为主）
+### C.5 存储路径与 gRPC
 
 | # | 机制 | 规则/实证 | 来源 | 去向 | 备注 |
 |---|---|---|---|---|---|
-| 22 | vpath 池成员与容量 | 池成员由信号量组 `vpath:free-gb:<pool>` 决定；成员路径存共享变量；容量即信号量值 | app/vpath.yaml、internal/vpath/README.md | reference | **项目私有，不进平台文档** |
-| 23 | `Locate` vs `Allocate` | `Locate` 只查不写；`Allocate` 在未分配时选池并扣容量且对同 key 幂等；查询误用会凭空占容量 | internal/vpath/README.md | invariant | 项目私有 |
-| 24 | 成员路径含冒号 | 信号量名解析必须 `SplitN(name, ":", 4)[3]`，不能用 `Split` | internal/vpath/README.md | invariant | 项目私有 |
+| 22 | 路径映射与容量账本（vpath） | 平台 SDK `pkg/vpath`：global schema 定义 A1 池成员（`roots` 含各自 `quota_gb`）与 `vpaths` targets；local schema 定义节点本地根 profiles；运行时路径记录 `vpath:path:<vpath>:<key>`（共享变量）+ 容量账本 `vpath:free-gb:<pool>:<memberRoot>`（信号量） | `pkg/vpath/README.md`、`docs/reference/vpath.md` | reference | **已平台化（2026-12-30）**；旧 app `internal/vpath` 已由 SDK 替换 |
+| 23 | `GetRealPath` / `Allocate` / `PlanRelease` / `Release` | `GetRealPath` 只读；`Allocate` 未分配时选根并扣配额、同 key 幂等；`PlanRelease`/`PlanReconcile` 只读预演；`Release` 只清记录/配额不删数据；物理删除只用维护窗口 `scalebox vpath delete` | `pkg/vpath/engine.go`、`docs/reference/vpath.md` | invariant | 见 **INV-27** |
+| 24 | 成员路径含冒号 | 路径记录名解析使用 `SplitN(name, ":", 4)`（vpath/pool 名不含 `:`，key 可含 `:`）；容量信号量名由 pool 名 + 完整 `memberRoot` 拼接（`memberRoot` 可含 `:`） | `pkg/vpath/keys.go`、`docs/reference/vpath.md` | invariant | 已平台化 |
 | 25 | gRPC 变量不存在 | 返回 `codes.Internal` + `sql: no rows in result set`，无 `sql.ErrNoRows`；客户端判空要覆盖三种形态 | internal/varerr/varerr.go | reference | 疑似平台通用 |
 
 ### C.6 运维与排错

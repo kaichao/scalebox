@@ -163,6 +163,21 @@ WebUI：`Coordination → Queues` 可查看、peek、purge；purge 只对 admin 
 积压排查先确认目标集群 `grpc_server` 可达，再检查消费端是否在跑；本地 controld 会代理转发
 `--cluster` 指定的远端操作。
 
+### vpath 路径/容量异常
+
+- 先校验配置：`scalebox vpath validate --global-config=<file> --local-config=<file>`；
+- 查路径记录：`scalebox vpath records --global-config=<file> --app-id=N`（单条可用 `get-real-path <vpath> <key>`）；
+- 查容量账本：`scalebox vpath status --global-config=<file> --app-id=N`；`ACTION=update/create` 表示 `free-gb` 与路径记录不一致或缺信号量；
+- 修复账本（维护窗口）：先 `scalebox vpath reconcile --dry-run --global-config=<file> --app-id=N`，再去掉 `--dry-run`；它按 `vpath:path:*` 记录 + 配置重算 `vpath:free-gb:*`，**不删除记录/文件，也不能恢复丢失的路径记录**；
+- 物理删除（维护窗口）：先 `scalebox vpath delete <vpath> <key> --dry-run ...`，确认后加 `--yes`；目录加 `--recursive`；本地数据用 `--scope local` 并在目标节点执行；
+- 常见原因：
+  - `ErrNotAllocated`：无路径记录，检查是否漏 `Allocate`；不要猜测物理路径；
+  - `ErrConfig`（记录 root 无法归属）：配置已变更或来自旧实现，先核对/迁移，不要直接 `delete`/`release`；
+  - `ErrInsufficientCapacity`：`status` 查满的根，清理不再使用的数据（`release`/`delete`）后再 `reconcile`；
+  - root 不可访问/未挂载：修复共享盘挂载，**不要**在挂载缺失时释放记录或配额；
+  - CLI 写命令与 router 并发：停流后重试并 `reconcile` 核对（INV-27）。
+- 细节见 [`reference/vpath.md`](../reference/vpath.md) 与 [`recipes/vpath.md`](recipes/vpath.md)。
+
 ## 清理现场
 
 ```sh

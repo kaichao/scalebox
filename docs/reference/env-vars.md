@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from Go 源码中的 `os.Getenv` / `os.LookupEnv` / `getEnvString` 读取点 by `make docs-gen` (go-scalebox); DO NOT EDIT -->
-<!-- source: go-scalebox@8e8d8b7 (2026-12-26) -->
+<!-- source: go-scalebox@aba26b9 (2026-12-30) -->
 
 
 # 环境变量参考（平台读取点）
@@ -91,7 +91,7 @@
 | `APP_ID` |  | `cmd/cli/app/add_slots.go:32`, `cmd/cli/app/app.go:62` |
 | `CLUSTER` |  | `cmd/cli/host/list.go:24`, `cmd/cli/task/task.go:134` |
 | `DATABASE_URL` |  | `cmd/cli/init.go:75` |
-| `GRPC_SERVER` |  | `cmd/cli/init.go:66`, `cmd/cli/root.go:90`, `cmd/cli/task/task.go:244` … (+2) |
+| `GRPC_SERVER` |  | `cmd/cli/init.go:66`, `cmd/cli/root.go:91`, `cmd/cli/task/task.go:244` … (+2) |
 | `HOST_NAME` |  | `cmd/cli/host/report_status.go:29` |
 | `LOG_LEVEL` | `info` | `cmd/cli/init.go:26`, `cmd/cli/run/command.go:423` |
 | `MODULE_NAME` |  | `cmd/cli/vtask/vtask.go:444`, `cmd/cli/task/task.go:86` |

@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from `proto/*.proto` by `make docs-gen` (go-scalebox); DO NOT EDIT -->
-<!-- source: go-scalebox@8e8d8b7 (2026-12-26) -->
+<!-- source: go-scalebox@aba26b9 (2026-12-30) -->
 
 
 # gRPC / Proto 参考
@@ -1025,7 +1025,6 @@
 | `ClusterAllocation` | `released_at` | `string` | 8 |  |
 | `ClusterAllocation` | `cpu_only` | `bool` | 9 |  |
 | `ClusterAllocation` | `min_tmp_gb` | `int32` | 10 |  |
-| `ClusterAllocation` | `min_tmpfs_gb` | `int32` | 23 |  |
 | `ClusterAllocation` | `state` | `string` | 11 | Requested | Active | Partial | Released | Failed |
 | `ClusterAllocation` | `hosts_total` | `int32` | 12 |  |
 | `ClusterAllocation` | `hosts_on` | `int32` | 13 |  |
@@ -1038,6 +1037,7 @@
 | `ClusterAllocation` | `release_task_id` | `int64` | 20 |  |
 | `ClusterAllocation` | `release_task_status` | `string` | 21 |  |
 | `ClusterAllocation` | `release_error` | `string` | 22 |  |
+| `ClusterAllocation` | `min_tmpfs_gb` | `int32` | 23 |  |
 | `CreateClusterRequest` | `yaml_content` | `string` | 1 |  |
 | `CreateClusterResponse` | `name` | `string` | 2 |  |
 | `DeleteClusterRequest` | `name` | `string` | 2 |  |
@@ -1204,7 +1204,7 @@
 | `AllocateClusterRequest` | `partition` | `string` | 3 |  |
 | `AllocateClusterRequest` | `account` | `string` | 4 |  |
 | `AllocateClusterRequest` | `time_limit` | `string` | 5 |  |
-| `AllocateClusterRequest` | `cpu_only` | `bool` | 6 | optional |
+| `AllocateClusterRequest` | `cpu_only` | `bool` | 6 |  |
 | `AllocateClusterRequest` | `min_tmp_gb` | `int32` | 7 |  |
 | `AllocateClusterRequest` | `min_tmpfs_gb` | `int32` | 8 |  |
 | `AllocateClusterResponse` | `num_groups` | `int32` | 1 |  |

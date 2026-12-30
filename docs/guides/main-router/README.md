@@ -11,6 +11,7 @@
 > - [task-headers 参考](../../reference/task-headers.md)
 > - [semaphore-variable 参考](../../reference/semaphore-variable.md)
 > - [exit-codes 参考](../../reference/exit-codes.md)
+> - [vpath 参考](../../reference/vpath.md) / [vpath 配方](../../agents/recipes/vpath.md)
 > - [CLI 参考](../../reference/cli.md)
 
 ## 1. 主路由的职责与边界
@@ -209,13 +210,25 @@ vtask-tail   : 完成标记（controld doVTaskFinished 自动归还额度）
 | task header | 单条任务链 | 随任务传播；`_` 前缀自动传播 | 一次性参数、简单上下文 |
 | `variable` | 应用 / vtask | 数据库存储；`set` 为 upsert（首次 set 即创建） | 阶段、游标、路径映射等跨任务/跨模块状态 |
 | `semaphore` | 应用 / vtask | 数据库计数器 | 计数、准入、进度同步、流控 |
+| `vpath` | 应用（global schema） | 共享变量路径记录 + 信号量容量账本；由 `pkg/vpath` 维护 | 多全局根聚合/配额、数据单元路径映射；核心不读写/删除文件 |
 | `global` | 同一物理集群跨应用 | 数据库存储，不按 app 隔离 | 跨应用共享配置（一般不用） |
 | `queue` | 跨物理集群 | 目标集群 `t_queue` | 跨集群管理面消息（见 [主路由与应用状态](../../cn/source/design/2_main_router_status.md) §2.3.5）|
 
 **注意**：`GetValue` 不区分"不存在"与"空"，首次访问前用 `err`/空值判断决定是否初始化；
 `variable set` 是 upsert，无需先 create。
 
-### 4.5 时序标记
+### 4.5 路径映射与容量（vpath）
+
+应用需要把数据单元分布到多个全局根或节点本地根时，使用平台 SDK
+`github.com/kaichao/scalebox/pkg/vpath`，不要在 router 里手写选根/配额逻辑：
+
+- global schema `vpath-global.yaml` 定义 A1 池成员 `roots`（每个物理根各自的 `quota_gb`）与 `vpaths`（`unit_size_gb`/加权 `targets`）；local schema `vpath-local.yaml` 定义节点本地根 profiles；
+- Go router 调用 `LoadConfig`/`New`/`Prepare`/`Reconcile`，写侧 `Allocate`、读侧 `GetRealPath`、生命周期结束 `Release`；本地候选路径用 `ResolveLocal`；
+- CLI `scalebox vpath` 提供 `validate`/`show`/`get-real-path`/`records`/`status`/`reconcile`/`release`/`delete`；`delete`/`release`/`reconcile` 是**维护窗口单写者**操作，不要与 router 并发；
+- 核心 SDK 不读写/删除文件；带 `quota_gb` 的池根只能经 `Allocate` 写入；物理删除仅用 `scalebox vpath delete`（`--yes`，目录 `--recursive`）；
+- 参考：[vpath 参考](../../reference/vpath.md)、[vpath 配方](../../agents/recipes/vpath.md)、[INV-27](../../agents/10-invariants.md)。
+
+### 4.6 时序标记
 
 每个 handler 进出各打一个时间戳（Go：`common.AddTimeStamp("label")`；Bash：写
 `${WORK_DIR}/timestamps.txt`），由 agent 采集进 `t_task_exec.extras.timestamps`，
@@ -315,3 +328,4 @@ docker exec database psql -U scalebox -d scalebox -c \
 - [模块开发](../../cn/source/application/4_module_development.md)
 - [应用设计](../../cn/source/application/3_app_design.md)
 - [CLI 参考](../../reference/cli.md) / [task-headers.md](../../reference/task-headers.md) / [semaphore-variable.md](../../reference/semaphore-variable.md)
+- [vpath 参考](../../reference/vpath.md) / [vpath 配方](../../agents/recipes/vpath.md)

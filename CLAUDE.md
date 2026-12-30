@@ -43,7 +43,7 @@ cd examples/app-primes && make run
 - `runtime/`: Control plane services (controld, actuator, database)
 - `dockerfiles/`: Standard reusable modules with Docker definitions
 - `examples/`: Application examples with multi-language implementations
-- `pkg/`: Shared Go packages (auth, postgres, semaphore, task, etc.)
+- `pkg/`: Shared Go packages (auth, postgres, semaphore, task, vpath, etc.)
 - `docs/`: Documentation in English and Chinese
 - `features/`: Feature-specific tests and demonstrations
 
@@ -155,6 +155,26 @@ cd pkg/semagroup && go test -bench=. ./...
 - `pkg/semaphore/`: Semaphore-based flow control
 - `pkg/task/`: Task management utilities
 - `pkg/common/`: Common networking and JSON utilities
+- `pkg/vpath/`: Application path mapping and A1/A2 quota allocation SDK (`scaleboxstore` gRPC adapter); see `docs/reference/vpath.md` and `pkg/vpath/README.md`
+
+### vpath (Path Mapping & Capacity)
+
+```bash
+# Validate global/local schema
+scalebox vpath validate --global-config=... --local-config=...
+
+# Read-only capacity status and path records
+scalebox vpath status --global-config=... --app-id N
+scalebox vpath records --global-config=... --app-id N
+
+# Maintenance window only: reconcile capacity semaphores / release metadata / delete physical data
+scalebox vpath reconcile --dry-run --global-config=... --app-id N
+scalebox vpath release <vpath> <key> --global-config=... --app-id N --dry-run
+scalebox vpath delete <vpath> <key> --global-config=... --app-id N --dry-run
+```
+
+See `docs/reference/vpath.md`, `docs/agents/recipes/vpath.md`, and `pkg/vpath/README.md`.
+CLI write commands (`delete`/`release`/`reconcile`) must not run concurrently with router allocation/release.
 
 ### Documentation
 ```bash

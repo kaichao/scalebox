@@ -58,6 +58,18 @@
 | 批大小 | `task_batch_size` | 一次领取的任务条数 | `features/task-batch-size` |
 | 排序标签 | `sort_tag` | 领任务的第一排序键（字符串序；未设的排在有值之后）；只影响领取顺序 | `features/sort-tag` |
 
+## 数据路径与容量（vpath）
+
+| 中文 | 英文 / 标识符 | 含义 | 详见 |
+|---|---|---|---|
+| 路径映射引擎 | vpath / `pkg/vpath` | 应用级 `(vpath, key) → 物理路径` 映射与 A1/A2 配额分配 SDK；核心不访问文件系统 | `reference/vpath.md`、`pkg/vpath/README.md` |
+| 全局 schema | `vpath-global.yaml` | 声明 A1 池成员 `roots`（含 `quota_gb`）与 `vpaths`（`unit_size_gb`、加权 `targets`） | `reference/vpath.md` |
+| 本地 schema | `vpath-local.yaml` | 按 `cluster`/`nodes` 匹配节点本地根模板 `profiles`；无容量账本 | `reference/vpath.md` |
+| 数据单元 | data unit / `key` | 相对根的规范化路径（文件或子目录）；在 vpath 命名空间内唯一 | `reference/vpath.md` |
+| 路径记录 | path record `vpath:path:<vpath>:<key>` | 共享变量，值为分配的物理 root；`root + "/" + key` 即完整路径 | `reference/vpath.md`、INV-27 |
+| 容量账本 | `vpath:free-gb:<pool>:<memberRoot>` | 信号量，值为剩余 GB；`Reconcile` 按路径记录和配置重算 | `reference/vpath.md`、INV-27 |
+| 运维命令 | `vpath status/reconcile/release/delete` | 查看容量、修复账本、释放记录、删除物理数据；写命令仅维护窗口执行 | `reference/vpath.md`、`recipes/vpath.md` |
+
 ## 绑定与落点
 
 | 中文 | 英文 / 标识符 | 含义 | 详见 |

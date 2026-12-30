@@ -6,7 +6,7 @@
 >
 > **参考实现**：app-mwa 的 beam-form router（`apps/app-mwa/pipelines/beam-form/app/router/`，外部项目）；完整案例见 §8 fxcorr 全链编排。
 >
-> **相关文档**：[主路由与应用状态](../../cn/source/design/2_main_router_status.md) · [VTask 虚拟任务](../../cn/source/design/3_vtask.md) · [task-headers 参考](../../reference/task-headers.md) · [CLI 参考](../../reference/cli.md)
+> **相关文档**：[主路由与应用状态](../../cn/source/design/2_main_router_status.md) · [VTask 虚拟任务](../../cn/source/design/3_vtask.md) · [task-headers 参考](../../reference/task-headers.md) · [vpath 参考](../../reference/vpath.md) · [CLI 参考](../../reference/cli.md)
 
 ## 1. 目录结构（骨架）
 
@@ -261,6 +261,40 @@ taskID, err := vtask.AddSubtask(appID, "vtask-core", body, headers)
 是同步 gRPC 直连（等价 CLI `vtask add-subtask --direct`），错误立即可感知；
 需要回滚时配合 `vtask.UnbindResource` 等接口。
 
+### 4.7 路径映射与容量（vpath，可选）
+
+应用需要把数据单元分布到多个全局根（A1 容量池/A2 加权）或节点本地根时，使用
+`github.com/kaichao/scalebox/pkg/vpath` + `pkg/vpath/scaleboxstore`，不要在 router
+里手写选根/配额逻辑：
+
+```go
+import (
+	"github.com/kaichao/scalebox/pkg/vpath"
+	"github.com/kaichao/scalebox/pkg/vpath/scaleboxstore"
+)
+
+// initApp：加载 global/local schema，Prepare 初始化缺失账本，Reconcile 按记录校正
+cfg, err := vpath.LoadConfig("/shared/vpath-global.yaml", "/shared/vpath-local.yaml")
+// err 处理...
+vPath, err = vpath.New(cfg, scaleboxstore.New(appID), vpath.Options{AppID: appID})
+// err 处理...
+_ = vPath.Prepare(ctx)
+_ = vPath.Reconcile(ctx)
+
+// 写侧分配（幂等，返回完整物理路径）；读侧 GetRealPath；结束时 Release 清记录/配额
+realPath, err := vPath.Allocate(ctx, "preload-tar", "tar/<obsID>/<fileName>")
+err = vPath.Release(ctx, "preload-tar", "tar/<obsID>/<fileName>")
+
+// 本地候选根（不传 vpath，不写共享状态）
+localPaths, err := vPath.ResolveLocal("dat/<obsID>/<subDir>")
+```
+
+要点：`Allocate`/`GetRealPath` 已返回 `root + "/" + key`，不要重复拼接；带 `quota_gb`
+的池根只能经 `Allocate` 写入；核心 SDK 不读写/删除文件，物理删除只用维护窗口的
+`scalebox vpath delete`（先 `--dry-run`，实际执行 `--yes`，目录 `--recursive`）；
+`vpath status`/`reconcile` 用于查看和修复容量账本。详见
+[vpath 参考](../../reference/vpath.md)、[vpath 配方](../../agents/recipes/vpath.md)、[INV-27](../../agents/10-invariants.md)。
+
 ## 5. 错误处理与幂等
 
 ### 5.1 错误处理
@@ -443,3 +477,4 @@ docker exec database psql -U scalebox -d scalebox -c \
 - [VTask 虚拟任务](../../cn/source/design/3_vtask.md)
 - [模块开发](../../cn/source/application/4_module_development.md)
 - [task-headers.md](../../reference/task-headers.md) · [semaphore-variable.md](../../reference/semaphore-variable.md) · [exit-codes.md](../../reference/exit-codes.md)
+- [vpath 参考](../../reference/vpath.md) · [vpath 配方](../../agents/recipes/vpath.md)

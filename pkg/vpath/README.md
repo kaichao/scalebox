@@ -246,6 +246,28 @@ paths, err := engine.ResolveLocal("dat/1257010784/t1257010786_1257010815/ch109")
 - 配置中不存在的 `vpath:free-gb:*` 信号量不会被修改；
 - 部分成员修复失败时继续尝试其他成员，最后返回聚合的 `ErrState`。
 
+### 4.6 go-scalebox CLI（查询与维护）
+
+go-scalebox 的 `scalebox vpath` 复用本 SDK，提供配置校验、路径查询和显式维护命令：
+
+| 命令 | 作用 |
+|------|------|
+| `validate` / `show [vpath]` | 校验/查看 global 与 local schema（纯本地，不需要 `app_id`） |
+| `get-real-path <vpath> <key>` / `get-real-path <key> --scope local [--root-index N]` | 只读解析全局/本地路径 |
+| `records [vpath] [key]` | 查看路径记录 |
+| `status [pool] [--json]` | 只读查看各 pool 成员容量状态与差异/告警 |
+| `reconcile [--dry-run] [--json]` | 按路径记录 + 配置修复/创建 `free-gb` 信号量 |
+| `release <vpath> <key> [--dry-run]` | 只清除路径记录并归还 A1 配额，不删除物理数据 |
+| `delete <vpath> <key> [--dry-run] [--yes] [--recursive]` | 前置校验后删除全局物理数据，再执行 `Release` |
+| `delete <key> --scope local [--root-index N] [--dry-run] [--yes] [--recursive]` | 在目标节点删除本地候选数据，不触碰共享状态 |
+
+- 运行时命令需要 `--app-id` 或 `APP_ID`（`validate`/`show` 除外）；配置路径用 `--global-config`/`--local-config` 或 `VPATH_GLOBAL_CONFIG`/`VPATH_LOCAL_CONFIG`；
+- `delete`/`release`/`reconcile` 是维护窗口写命令，必须与 router 的 `Allocate`/`Release` 互斥；SDK 不提供跨进程锁；
+- 全局 `delete` 要求记录存在、root 可归属当前配置且共享盘可访问；目录需 `--recursive`，实际删除需 `--yes`；物理删除失败不释放配额；目标不存在但 root 可访问按已删除处理；
+- 完整 CLI 命令、安全约束与故障处理见 scalebox 仓库的 [`docs/reference/vpath.md`](../../docs/reference/vpath.md) 与 [`docs/agents/recipes/vpath.md`](../../docs/agents/recipes/vpath.md)。
+
+## 5. Store 接口与 `scaleboxstore`
+
 ## 5. Store 接口与 `scaleboxstore`
 
 ### 5.1 `Store` 约定

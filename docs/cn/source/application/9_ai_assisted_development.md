@@ -68,6 +68,7 @@ scalebox task show <task-id>
 | 红线与坑 | `docs/agents/10-invariants.md` |
 | 卡链诊断 | `docs/agents/20-diagnosis.md` |
 | 建 app / 加模块 / 流控 / vtask | `docs/agents/recipes/` |
+| 多根路径映射 / 容量分配（vpath） | `docs/reference/vpath.md`、`docs/agents/recipes/vpath.md` |
 | CLI / 字段 / header | `docs/reference/` |
 | 调度特性参考应用（vtask 分组、组内代跑、全局节点） | `examples/group-assist/` |
 | 可执行特性 | `features/` |
@@ -175,6 +176,7 @@ AI 在应用仓工作时，按任务查以下资料：
 | 在 WebUI 查 App 数据 / 写只读 SQL 视图 | [reference/data-view.md](https://github.com/kaichao/scalebox/blob/dev/docs/reference/data-view.md)、[WebUI 指南](7_webui.md) |
 | 跨集群 queue 查看/清空 | [CLI 参考](https://github.com/kaichao/scalebox/blob/dev/docs/reference/cli.md) 的 `scalebox queue`、WebUI Coordination → Queues |
 | 建 app、加模块、配置流控、VTask、多节点 | [recipes/](https://github.com/kaichao/scalebox/blob/dev/docs/agents/recipes/README.md) |
+| 多根路径映射 / 容量分配 / 数据单元清理（vpath） | [reference/vpath.md](https://github.com/kaichao/scalebox/blob/dev/docs/reference/vpath.md)、[recipes/vpath.md](https://github.com/kaichao/scalebox/blob/dev/docs/agents/recipes/vpath.md) |
 | 查 CLI、字段、header、信号量 | [docs/reference/](https://github.com/kaichao/scalebox/blob/dev/docs/reference/) |
 | 调度类应用模板（vtask 分组、组内代跑、全局节点、本地跟随链） | [examples/group-assist/README.md](https://github.com/kaichao/scalebox/blob/dev/examples/group-assist/README.md) |
 | 找可运行的最小特性与测试 | [features/](https://github.com/kaichao/scalebox/blob/dev/features/README.md) |

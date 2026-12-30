@@ -52,6 +52,17 @@ task add（入口，body 走 stdin，可带 -H header）
 
 **判断归属**：改配置/查状态 → 控制面与 DB；数据读写/性能 → 数据面与挂载盘。
 
+### 3.1 数据路径与 vpath
+
+应用把逻辑数据单元 `(vpath, key)` 映射到物理路径时使用 `scalebox/pkg/vpath`（不是平台调度的一部分）：
+
+- **配置**：`vpath-global.yaml` 定义 A1 池成员 `roots`（`pool`/`path`/`quota_gb`）与 `vpaths`（`unit_size_gb`/加权 `targets`）；`vpath-local.yaml` 定义节点本地根 `profiles`；
+- **状态**：路径记录变量 `vpath:path:<vpath>:<key>`（值 = 物理 root）；容量账本信号量 `vpath:free-gb:<pool>:<memberRoot>`（值 = 剩余 GB）；
+- **边界**：核心 SDK 不读写/删除文件；`release` 只清记录和配额，`reconcile` 只按记录+配置修复账本，物理删除仅通过维护窗口的 `scalebox vpath delete`；
+- 带 `quota_gb` 的 A1 池根只能经 `Allocate` 写入，绕过会造成账本不可见的超配。
+
+详见 [vpath 参考](../reference/vpath.md)、[vpath 配方](recipes/vpath.md) 与 [INV-27](10-invariants.md)。
+
 ## 4. 三层知识怎么查
 
 | 问题类型 | 去哪 |

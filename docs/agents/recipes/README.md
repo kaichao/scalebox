@@ -10,6 +10,7 @@
 | [`flow-control`](./flow-control.md) | 加空间/数量闸门，避免死锁 |
 | [`vtask`](./vtask.md) | 建 wait-queue → head → core → tail 管道 |
 | [`multi-node`](./multi-node.md) | 多节点落点与共享盘 |
+| [`vpath`](./vpath.md) | 多根路径映射、容量分配与释放/删除/对账 |
 | [`bypass-router-short-tasks`](./bypass-router-short-tasks.md) | 短任务聚合 + 直连下游，绕开主路由瓶颈 |
 | [`router-multi-instance`](./router-multi-instance.md) | 按来源拆主路由实例，隔离重负载来源 |
 | [`debug-stuck-chain`](./debug-stuck-chain.md) | 链卡住时的处置流程 |

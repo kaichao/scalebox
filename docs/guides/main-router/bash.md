@@ -10,7 +10,7 @@
 > - [examples/vtask/main-router](../../../examples/vtask/main-router/run.sh)（run.sh + from-*.sh 分派骨架）
 > - [examples/remote-primes/router-code](../../../examples/remote-primes/router-code/run.sh)（functions.sh 版）
 >
-> **相关文档**：[主路由与应用状态](../../cn/source/design/2_main_router_status.md) · [VTask 虚拟任务](../../cn/source/design/3_vtask.md) · [CLI 参考](../../reference/cli.md)
+> **相关文档**：[主路由与应用状态](../../cn/source/design/2_main_router_status.md) · [VTask 虚拟任务](../../cn/source/design/3_vtask.md) · [vpath 参考](../../reference/vpath.md) · [CLI 参考](../../reference/cli.md)
 
 ## 1. 适用场景与边界
 
@@ -250,6 +250,36 @@ Bash 主路由只需：
    旧版指南的这行会导致双重归还，gate 信号量只涨不落；异常兜底用 `vtask fail`
    释放 gate，或人工 `semaphore increment` 补偿。
 
+### 4.5 路径映射与容量（vpath，可选）
+
+Bash 主路由需要把数据单元分布到多个全局根或读取节点本地根时，使用 `scalebox vpath`
+CLI（配置 schema 与语义见 [vpath 参考](../../reference/vpath.md)）：
+
+```bash
+# 配置校验 / 查看
+scalebox vpath validate --global-config=/shared/vpath-global.yaml \
+  --local-config=/shared/vpath-local.yaml
+scalebox vpath show --global-config=/shared/vpath-global.yaml
+
+# 只读查询（需要 --app-id 或 APP_ID）
+scalebox vpath get-real-path preload-tar "tar/<obsID>/<fileName>" \
+  --global-config=/shared/vpath-global.yaml --app-id=<app_id>
+scalebox vpath get-real-path "dat/<obsID>/<subDir>" --scope local \
+  --global-config=/shared/vpath-global.yaml \
+  --local-config=/shared/vpath-local.yaml --app-id=<app_id>
+
+# 容量状态 / 维护（写操作仅在维护窗口，且不与 router 并发）
+scalebox vpath status --global-config=/shared/vpath-global.yaml --app-id=<app_id>
+scalebox vpath reconcile --dry-run --global-config=/shared/vpath-global.yaml --app-id=<app_id>
+scalebox vpath release <vpath> <key> --global-config=/shared/vpath-global.yaml --app-id=<app_id> --dry-run
+scalebox vpath delete <vpath> <key> --global-config=/shared/vpath-global.yaml --app-id=<app_id> --dry-run
+```
+
+Bash 主路由没有 `vpath allocate` CLI（首版不提供），需要**写入分配**（`Allocate`）时改用
+Go 主路由/小工具调用 SDK；不要直接把带 `quota_gb` 的池根当作普通路径写入。物理删除只在维护窗口用
+`delete --yes`（目录加 `--recursive`），本地数据在目标节点用 `--scope local`。
+详见 [vpath 配方](../../agents/recipes/vpath.md) 与 [INV-27](../../agents/10-invariants.md)。
+
 ## 5. 常见坑
 
 | # | 坑 | 处理 |
@@ -317,3 +347,4 @@ exit $?
 - [主路由与应用状态](../../cn/source/design/2_main_router_status.md)
 - [VTask 虚拟任务](../../cn/source/design/3_vtask.md)
 - [CLI 参考](../../reference/cli.md) · [semaphore-variable.md](../../reference/semaphore-variable.md)
+- [vpath 参考](../../reference/vpath.md) · [vpath 配方](../../agents/recipes/vpath.md)

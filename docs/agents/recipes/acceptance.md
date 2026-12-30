@@ -31,6 +31,7 @@ docker exec database psql -U scalebox -d scalebox -c \
 
 - `status_code`：`0` 完成、`>0` 失败（112/123/124 等见 [`../20-diagnosis.md`](../20-diagnosis.md)）。
 - 扫 `t_task_exec.stderr` 与 `extras` 中的 ERROR/异常（拓扑上全绿也可能有静默错误）。
+- 若应用使用 vpath：`scalebox vpath status --global-config <file> --app-id <app_id>` 检查无 `ACTION=update/create` 漂移；维护窗口内再执行 `reconcile`（见 [`vpath.md`](vpath.md)）。
 
 5. 清理：
 
@@ -48,7 +49,7 @@ scalebox app delete --app-id <app_id>
 | 任务 | 无 `>0`；终态数 = 预期条数 |
 | 产物 | 清单齐全；大小/行数/校验和符合基准 |
 | 日志 | 无未处理的 ERROR |
-| 资源 | 信号量回到初值；无在制 vtask 残留 |
+| 资源 | 信号量回到初值；无在制 vtask 残留；使用 vpath 时 `vpath status` 无异常 action、`records` 与预期数据单元一致 |
 | 现场 | app 删除后无容器/目录残留 |
 
 ## 失败下一步

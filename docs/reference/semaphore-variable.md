@@ -113,6 +113,12 @@ wait-queue 的**并发 bind 准入**用 `vtask_size:wait-queue`，值必须 ≥ 
 变量与 header 的分工：**header 随任务传播**，适合一次性参数；**变量存在 DB 中**，适合跨任务、
 跨模块共享的状态（如进度、累计值）。模块脚本通过 `scalebox::*` 函数或 CLI 读写。
 
+> **vpath 命名空间**：`pkg/vpath` 也复用 `t_variable`/`t_semaphore`——路径记录
+> `vpath:path:<vpath>:<key>`（值为物理 root）与容量账本
+> `vpath:free-gb:<pool>:<memberRoot>`（值为剩余 GB）由 vpath 引擎维护，
+> 不要手工修改；查询/修复用 `scalebox vpath records/status/reconcile`
+> （见 [`vpath.md`](vpath.md)）。
+
 ## 7. 常见错误
 
 | 现象 | 原因 | 处理 |

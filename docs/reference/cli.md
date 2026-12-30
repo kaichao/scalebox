@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from `scalebox <command> --help` (Cobra) by `make docs-gen` (go-scalebox); DO NOT EDIT -->
-<!-- source: go-scalebox@8e8d8b7 (2026-12-26) -->
+<!-- source: go-scalebox@aba26b9 (2026-12-30) -->
 
 
 # Scalebox CLI 参考
@@ -36,6 +36,7 @@ Usage:
 | `validate` | Validate an app YAML file |
 | `variable` | Manage application or module variables |
 | `version` | Display version information |
+| `vpath` | Inspect and maintain vpath configuration, mappings, and capacity |
 | `vtask` | Manage vtasks |
 
 **Flags**
@@ -233,7 +234,7 @@ Usage:
 | `init-local` | Initialize the local cluster (run on the head node's physical machine, not in a container) |
 | `list` | List all clusters |
 | `release` | Release dynamic hosts back to the scheduler (host, group, or all) |
-| `renew` | Renew dynamic hosts for a cluster (rolling update) |
+| `renew` | Renew dynamic groups (active: release then reallocate; released: reallocate) |
 | `set-parameter` | Set a cluster parameter (empty value removes it) |
 | `set-status` | Set cluster status |
 | `status` | Show cluster status |
@@ -266,7 +267,7 @@ Usage:
 | Flag | 类型 | 说明 |
 |---|---|---|
 | `--account` | `string` | SLURM account (default from backend config) |
-| `--cpu-only` | `bool` | CPU-only nodes (default from backend config) |
+| `--cpu-only` | `—` | CPU-only nodes (default from backend config) |
 | `--group-spec` | `string` | Group spec: prefix:group_size:num_groups, e.g. d:24:2 |
 | `-h, --help` | `—` | help for allocate |
 | `--min-tmp-gb` | `int` | Min /tmp space in GB (default from backend config) |
@@ -425,7 +426,7 @@ Usage:
 
 ## `scalebox cluster renew`
 
-Renew dynamic hosts for a cluster (rolling update)
+Renew dynamic groups (active: release then reallocate; released: reallocate)
 
 ```text
 Usage:
@@ -529,7 +530,7 @@ Usage:
 |---|---|---|
 | `--account` | `string` | Backend default account |
 | `--comment` | `string` | Cluster comment |
-| `--cpu-only` | `bool` | Backend default cpu_only |
+| `--cpu-only` | `—` | Backend default cpu_only |
 | `--group-index-width` | `int` | Backend group index width (1-10) |
 | `-h, --help` | `—` | help for update |
 | `--label` | `string` | Cluster label |
@@ -681,7 +682,7 @@ Usage:
 | `drain` | Mark a host as DRAINING for modules with skip_draining_host=yes |
 | `list` | List hosts (filter by cluster, status, prefix or group) |
 | `new` | Add a new static host |
-| `renew` | Renew a single host |
+| `renew` | Renew a single dynamic host |
 | `report-status` | Report node services/metrics snapshot (used by node-agent) |
 | `set-status` | Manually set a host's status (hostname + status, or --id/--status for compatibility) |
 | `show` | Show detailed information for a host |
@@ -820,7 +821,7 @@ Usage:
 
 ## `scalebox host renew`
 
-Renew a single host
+Renew a single dynamic host
 
 ```text
 Usage:
@@ -2222,6 +2223,246 @@ Usage:
 | Flag | 类型 | 说明 |
 |---|---|---|
 | `-e, --env-file` | `string` | Environment variables file |
+
+## `scalebox vpath`
+
+Inspect and maintain vpath configuration, mappings, and capacity
+
+```text
+Usage:
+  scalebox vpath [command]
+```
+
+**子命令**
+
+| 命令 | 说明 |
+|---|---|
+| `delete` | Delete a global data unit or local data unit files (maintenance) |
+| `get-real-path` | Resolve a global or local vpath path (read-only) |
+| `reconcile` | Recompute and repair vpath pool capacity semaphores |
+| `records` | List stored vpath path records (read-only) |
+| `release` | Clear a path record and refund capacity without deleting data |
+| `show` | Show validated vpath configuration |
+| `status` | Show vpath pool capacity status (read-only) |
+| `validate` | Validate vpath global and local config files |
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--app-id` | `int` | Application ID (default: $APP_ID) |
+| `--global-config` | `string` | Global vpath YAML config (default: $VPATH_GLOBAL_CONFIG) |
+| `-h, --help` | `—` | help for vpath |
+| `--local-config` | `string` | Local vpath YAML config (default: $VPATH_LOCAL_CONFIG) |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `-e, --env-file` | `string` | Environment variables file |
+
+## `scalebox vpath delete`
+
+Delete a global data unit or local data unit files (maintenance)
+
+```text
+Usage:
+  scalebox vpath delete <vpath> <key> | delete <key> --scope local [--root-index N] [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--dry-run` | `—` | Show planned deletions without changing files or state |
+| `-h, --help` | `—` | help for delete |
+| `--recursive` | `—` | Allow deleting a directory data unit |
+| `--root-index` | `int` | Local candidate index; omit to process all candidates (default -1) |
+| `--scope` | `string` | Deletion scope: global or local (default "global") |
+| `--yes` | `—` | Confirm destructive deletion |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--app-id` | `int` | Application ID (default: $APP_ID) |
+| `-e, --env-file` | `string` | Environment variables file |
+| `--global-config` | `string` | Global vpath YAML config (default: $VPATH_GLOBAL_CONFIG) |
+| `--local-config` | `string` | Local vpath YAML config (default: $VPATH_LOCAL_CONFIG) |
+
+## `scalebox vpath get-real-path`
+
+Resolve a global or local vpath path (read-only)
+
+```text
+Usage:
+  scalebox vpath get-real-path <vpath> <key> | get-real-path <key> --scope local [--root-index N] [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `-h, --help` | `—` | help for get-real-path |
+| `--root-index` | `int` | Local candidate index; omit to print all candidates (default -1) |
+| `--scope` | `string` | Resolution scope: global or local (default "global") |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--app-id` | `int` | Application ID (default: $APP_ID) |
+| `-e, --env-file` | `string` | Environment variables file |
+| `--global-config` | `string` | Global vpath YAML config (default: $VPATH_GLOBAL_CONFIG) |
+| `--local-config` | `string` | Local vpath YAML config (default: $VPATH_LOCAL_CONFIG) |
+
+## `scalebox vpath reconcile`
+
+Recompute and repair vpath pool capacity semaphores
+
+```text
+Usage:
+  scalebox vpath reconcile [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--dry-run` | `—` | Compute and print the plan without changing state |
+| `-h, --help` | `—` | help for reconcile |
+| `--json` | `—` | Output the plan as JSON |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--app-id` | `int` | Application ID (default: $APP_ID) |
+| `-e, --env-file` | `string` | Environment variables file |
+| `--global-config` | `string` | Global vpath YAML config (default: $VPATH_GLOBAL_CONFIG) |
+| `--local-config` | `string` | Local vpath YAML config (default: $VPATH_LOCAL_CONFIG) |
+
+## `scalebox vpath records`
+
+List stored vpath path records (read-only)
+
+```text
+Usage:
+  scalebox vpath records [vpath] [key] [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `-h, --help` | `—` | help for records |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--app-id` | `int` | Application ID (default: $APP_ID) |
+| `-e, --env-file` | `string` | Environment variables file |
+| `--global-config` | `string` | Global vpath YAML config (default: $VPATH_GLOBAL_CONFIG) |
+| `--local-config` | `string` | Local vpath YAML config (default: $VPATH_LOCAL_CONFIG) |
+
+## `scalebox vpath release`
+
+Clear a path record and refund capacity without deleting data
+
+```text
+Usage:
+  scalebox vpath release <vpath> <key> [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--dry-run` | `—` | Show what would be cleared without changing state |
+| `-h, --help` | `—` | help for release |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--app-id` | `int` | Application ID (default: $APP_ID) |
+| `-e, --env-file` | `string` | Environment variables file |
+| `--global-config` | `string` | Global vpath YAML config (default: $VPATH_GLOBAL_CONFIG) |
+| `--local-config` | `string` | Local vpath YAML config (default: $VPATH_LOCAL_CONFIG) |
+
+## `scalebox vpath show`
+
+Show validated vpath configuration
+
+```text
+Usage:
+  scalebox vpath show [vpath] [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `-h, --help` | `—` | help for show |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--app-id` | `int` | Application ID (default: $APP_ID) |
+| `-e, --env-file` | `string` | Environment variables file |
+| `--global-config` | `string` | Global vpath YAML config (default: $VPATH_GLOBAL_CONFIG) |
+| `--local-config` | `string` | Local vpath YAML config (default: $VPATH_LOCAL_CONFIG) |
+
+## `scalebox vpath status`
+
+Show vpath pool capacity status (read-only)
+
+```text
+Usage:
+  scalebox vpath status [pool] [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `-h, --help` | `—` | help for status |
+| `--json` | `—` | Output the status as JSON |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--app-id` | `int` | Application ID (default: $APP_ID) |
+| `-e, --env-file` | `string` | Environment variables file |
+| `--global-config` | `string` | Global vpath YAML config (default: $VPATH_GLOBAL_CONFIG) |
+| `--local-config` | `string` | Local vpath YAML config (default: $VPATH_LOCAL_CONFIG) |
+
+## `scalebox vpath validate`
+
+Validate vpath global and local config files
+
+```text
+Usage:
+  scalebox vpath validate [flags]
+```
+
+**Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `-h, --help` | `—` | help for validate |
+
+**Global Flags**
+
+| Flag | 类型 | 说明 |
+|---|---|---|
+| `--app-id` | `int` | Application ID (default: $APP_ID) |
+| `-e, --env-file` | `string` | Environment variables file |
+| `--global-config` | `string` | Global vpath YAML config (default: $VPATH_GLOBAL_CONFIG) |
+| `--local-config` | `string` | Local vpath YAML config (default: $VPATH_LOCAL_CONFIG) |
 
 ## `scalebox vtask`
 

@@ -43,7 +43,7 @@
 
 - **生成物**（`cli.md`、`app-yaml.md`、`exit-codes.md`、`rpc.md`、`env-vars.md`）：改 go-scalebox 的
   生成器或数据源（schema/proto/源码），再 `make docs-gen`；**不要手改生成物**。
-- **手写参考**（`task-headers.md`、`module.md`、`semaphore-variable.md`）：对照源码修改，注明依据。
+- **手写参考**（`task-headers.md`、`module.md`、`semaphore-variable.md`、`slot-runtime.md`、`data-view.md`、`vpath.md`）：对照源码修改，注明依据。
 - 新增事实类别时更新 [`reference/README.md`](../reference/README.md) 的信源表。
 
 ## 3. 每轮应用开发结束的检查清单
