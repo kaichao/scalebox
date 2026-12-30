@@ -8,16 +8,45 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// Reconcile recomputes A1 pool ledgers from path records and configured quotas.
-// Records that cannot be attributed to the current configuration are skipped
-// with a warning; no filesystem access is performed.
-func (e *Engine) Reconcile(ctx context.Context) error {
-	e.writeMu.Lock()
-	defer e.writeMu.Unlock()
+const (
+	ReconcileActionNone   = "none"
+	ReconcileActionUpdate = "update"
+	ReconcileActionCreate = "create"
+)
 
+// ReconcileMember describes the computed and current ledger state for one A1
+// pool member.
+type ReconcileMember struct {
+	Pool            string `json:"pool"`
+	Root            string `json:"root"`
+	QuotaGB         int    `json:"quota_gb"`
+	UsedGB          int    `json:"used_gb"`
+	RecordCount     int    `json:"record_count"`
+	TargetFreeGB    int    `json:"target_free_gb"`
+	CurrentFreeGB   int    `json:"current_free_gb"`
+	SemaphoreExists bool   `json:"semaphore_exists"`
+	Delta           int    `json:"delta"`
+	Action          string `json:"action"`
+	OverQuota       bool   `json:"over_quota,omitempty"`
+}
+
+// ReconcilePlan is a read-only computation of the repairs Reconcile would make.
+type ReconcilePlan struct {
+	Members  []ReconcileMember `json:"members"`
+	Warnings []string          `json:"warnings,omitempty"`
+}
+
+// PlanReconcile computes the target free-gb values for all configured A1 pool
+// members without modifying shared state. Path records that cannot be
+// attributed to the current configuration are reported as warnings.
+func (e *Engine) PlanReconcile(ctx context.Context) (*ReconcilePlan, error) {
+	return e.planReconcile(ctx)
+}
+
+func (e *Engine) planReconcile(ctx context.Context) (*ReconcilePlan, error) {
 	vars, err := e.store.ListVars(ctx, pathRecordPrefix)
 	if err != nil {
-		return errwrap(ErrState, err, "list path records")
+		return nil, errwrap(ErrState, err, "list path records")
 	}
 
 	type memberKey struct {
@@ -25,6 +54,8 @@ func (e *Engine) Reconcile(ctx context.Context) error {
 		root string
 	}
 	used := make(map[memberKey]int)
+	counts := make(map[memberKey]int)
+	var warnings []string
 
 	for _, v := range vars {
 		if v.Value == "" {
@@ -32,12 +63,13 @@ func (e *Engine) Reconcile(ctx context.Context) error {
 		}
 		vpathName, key, ok := parsePathRecordName(v.Name)
 		if !ok || validateKey(key) != nil {
-			logrus.Warnf("vpath: reconcile skips malformed path record %q", v.Name)
+			warnings = append(warnings, fmt.Sprintf("reconcile skips malformed path record %q", v.Name))
 			continue
 		}
 		vp, exists := e.cfg.Global.Vpaths[vpathName]
 		if !exists {
-			logrus.Warnf("vpath: reconcile skips record %q: vpath %q not in current config", v.Name, vpathName)
+			warnings = append(warnings,
+				fmt.Sprintf("reconcile skips record %q: vpath %q not in current config", v.Name, vpathName))
 			continue
 		}
 		if hasFixedPathTarget(&vp, v.Value) {
@@ -45,16 +77,25 @@ func (e *Engine) Reconcile(ctx context.Context) error {
 		}
 		pool := e.poolForVpathRoot(&vp, v.Value)
 		if pool == "" {
-			logrus.Warnf("vpath: reconcile skips record %q: root %q cannot be attributed to vpath %q",
-				v.Name, v.Value, vpathName)
+			warnings = append(warnings,
+				fmt.Sprintf("reconcile skips record %q: root %q cannot be attributed to vpath %q",
+					v.Name, v.Value, vpathName))
 			continue
 		}
 		if vp.UnitSizeGB <= 0 {
-			logrus.Warnf("vpath: reconcile skips record %q: vpath %q has invalid unit_size_gb %d",
-				v.Name, vpathName, vp.UnitSizeGB)
+			warnings = append(warnings,
+				fmt.Sprintf("reconcile skips record %q: vpath %q has invalid unit_size_gb %d",
+					v.Name, vpathName, vp.UnitSizeGB))
 			continue
 		}
-		used[memberKey{pool: pool, root: v.Value}] += vp.UnitSizeGB
+		mk := memberKey{pool: pool, root: v.Value}
+		used[mk] += vp.UnitSizeGB
+		counts[mk]++
+	}
+
+	plan := &ReconcilePlan{
+		Members:  make([]ReconcileMember, 0, len(e.cfg.Global.Roots)),
+		Warnings: warnings,
 	}
 
 	var errs []error
@@ -72,27 +113,86 @@ func (e *Engine) Reconcile(ctx context.Context) error {
 		}
 
 		for _, root := range e.poolRoots[pool] {
-			usedGB := used[memberKey{pool: pool, root: root.Path}]
-			free := root.QuotaGB - usedGB
-			if free < 0 {
-				logrus.Warnf("vpath: reconcile pool %q member %q over quota: used=%d GB quota=%d GB; clamping free to 0",
-					pool, root.Path, usedGB, root.QuotaGB)
-				free = 0
+			mk := memberKey{pool: pool, root: root.Path}
+			usedGB := used[mk]
+			targetFree := root.QuotaGB - usedGB
+			overQuota := false
+			if targetFree < 0 {
+				plan.Warnings = append(plan.Warnings,
+					fmt.Sprintf("reconcile pool %q member %q over quota: used=%d GB quota=%d GB; clamping free to 0",
+						pool, root.Path, usedGB, root.QuotaGB))
+				targetFree = 0
+				overQuota = true
 			}
 
 			name := semaNameForMember(pool, root.Path)
 			cur, exists := current[name]
-			if !exists {
-				if err := e.store.CreateSemaIfMissing(ctx, name, free); err != nil {
-					errs = append(errs, errwrap(ErrState, err, "create capacity semaphore %q with %d", name, free))
-				}
-				continue
+			member := ReconcileMember{
+				Pool:            pool,
+				Root:            root.Path,
+				QuotaGB:         root.QuotaGB,
+				UsedGB:          usedGB,
+				RecordCount:     counts[mk],
+				TargetFreeGB:    targetFree,
+				CurrentFreeGB:   cur,
+				SemaphoreExists: exists,
+				OverQuota:       overQuota,
 			}
-			if cur == free {
-				continue
+			switch {
+			case !exists:
+				member.Action = ReconcileActionCreate
+			case cur == targetFree:
+				member.Action = ReconcileActionNone
+			default:
+				member.Action = ReconcileActionUpdate
+				member.Delta = targetFree - cur
 			}
-			if _, err := e.store.AddSema(ctx, name, free-cur); err != nil {
-				errs = append(errs, errwrap(ErrState, err, "set capacity semaphore %q to %d", name, free))
+			plan.Members = append(plan.Members, member)
+		}
+	}
+
+	if len(errs) > 0 {
+		return plan, fmt.Errorf("reconcile failed: %w", stderrors.Join(errs...))
+	}
+	return plan, nil
+}
+
+// Reconcile recomputes A1 pool ledgers from path records and configured quotas.
+// Records that cannot be attributed to the current configuration are skipped
+// with a warning; no filesystem access is performed.
+func (e *Engine) Reconcile(ctx context.Context) error {
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+
+	plan, planErr := e.planReconcile(ctx)
+	if plan != nil {
+		for _, warning := range plan.Warnings {
+			logrus.Warnf("vpath: %s", warning)
+		}
+	}
+	if plan == nil {
+		if planErr != nil {
+			return planErr
+		}
+		return nil
+	}
+
+	errs := make([]error, 0)
+	if planErr != nil {
+		errs = append(errs, planErr)
+	}
+	for _, member := range plan.Members {
+		name := semaNameForMember(member.Pool, member.Root)
+		switch member.Action {
+		case ReconcileActionCreate:
+			if err := e.store.CreateSemaIfMissing(ctx, name, member.TargetFreeGB); err != nil {
+				errs = append(errs, errwrap(ErrState, err,
+					"create capacity semaphore %q with %d", name, member.TargetFreeGB))
+			}
+		case ReconcileActionUpdate:
+			if _, err := e.store.AddSema(ctx, name, member.Delta); err != nil {
+				errs = append(errs, errwrap(ErrState, err,
+					"set capacity semaphore %q to %d", name, member.TargetFreeGB))
 			}
 		}
 	}

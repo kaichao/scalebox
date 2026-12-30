@@ -17,7 +17,7 @@ Go SDK for scalebox controld gRPC services.
 | `semagroup` | gRPC | CoordinationService | min / max / diffmin / diffmax / increment / decrement |
 | `variable` | gRPC | CoordinationService | get / set |
 | `global` | gRPC | CoordinationService | get / set / ls |
-| `vpath` | Pure Go SDK | — | 应用路径映射与 A1/A2 配额分配引擎；配置校验、路径记录、本地根、mount、Reconcile，见 [vpath/README.md](vpath/README.md) |
+| `vpath` | Pure Go SDK | — | 应用路径映射与 A1/A2 配额分配引擎；配置校验、路径记录、本地根、mount、对账与只读计划（`PlanRelease`/`PlanReconcile`），见 [vpath/README.md](vpath/README.md) |
 | `vpath/scaleboxstore` | gRPC | CoordinationService | `vpath.Store` 适配器，绑定 `app_id`，读写共享变量/信号量 |
 
 ## Why `task.Add` uses CLI subprocess instead of gRPC

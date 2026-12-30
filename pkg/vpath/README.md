@@ -25,10 +25,10 @@ github.com/kaichao/scalebox/pkg/vpath/scaleboxstore
 
 关键边界：
 
-- `Allocate`/`Release` 只维护路径记录和容量账本，不删除也不创建物理数据；
+- `Allocate`/`Release` 只维护路径记录和容量账本，不删除也不创建物理数据；物理删除仅由 go-scalebox CLI 的 `scalebox vpath delete` 在维护窗口执行，SDK 不访问文件系统；
 - `GetRealPath`/`ResolveLocal` 不检查物理路径是否存在；
-- `Reconcile` 只根据路径记录和配置配额修复容量账本，不访问文件系统；
-- 第一版按“单应用、单 router 写者、应用级状态”设计，不提供跨应用共享或跨调用事务。
+- `PlanRelease`/`PlanReconcile` 只读，不修改共享状态；`Reconcile` 只根据路径记录和配置配额修复容量账本，不访问文件系统；
+- 第一版按“单应用、单 router 写者、应用级状态”设计，不提供跨应用共享或跨调用事务；CLI 写命令仅在维护窗口执行，不引入跨进程锁。
 
 ## 2. 配置文件
 
@@ -163,7 +163,7 @@ func main() {
 4. 写者启动/定期对账：`Reconcile`；
 5. 分配/解析/释放：`Allocate`、`GetRealPath`、`Release`。
 
-只读进程可以不调用 `Prepare` 和 `Reconcile`，直接调用 `GetRealPath` 或 `ResolveLocal`。
+只读进程可以不调用 `Prepare` 和 `Reconcile`，直接调用 `GetRealPath` 或 `ResolveLocal`；需要预演释放/对账而不修改状态时，使用 `PlanRelease` / `PlanReconcile`。
 
 ## 4. API 参考
 
@@ -190,6 +190,7 @@ func main() {
 |-----|------|
 | `Allocate(ctx, vpathName, key) (string, error)` | 已有路径记录直接返回；否则按 target 选根、必要时扣减 A1 配额、写入路径记录，返回 `root + "/" + key`。幂等 |
 | `GetRealPath(ctx, vpathName, key) (string, error)` | 只读解析。有记录返回 `root + "/" + key`；无记录时仅当 vpath 恰有一个固定 `path` target 才返回该 target + key，否则返回 `ErrNotAllocated`。不做无记录 hash 回退 |
+| `PlanRelease(ctx, vpathName, key) (*ReleasePlan, error)` | 只读预检。无记录返回 `Exists=false`、`nil` 错误；有记录返回 `Root`、`Path`、是否固定 path target、应归还的 `RefundPool`/`RefundGB`；记录 root 无法归属当前配置时返回 `ErrConfig`。不修改状态 |
 | `Release(ctx, vpathName, key) error` | 无记录直接成功（幂等）；有记录时先清除路径记录，再按当前配置推导 pool/root 归还 `unit_size_gb`。不删除物理数据 |
 | `ListRecords(ctx, vpathName, keyPrefix) ([]Record, error)` | 查询路径记录；`vpathName` 为空表示全部 vpath，`keyPrefix` 为空表示全部 key；结果按 vpath、key 排序 |
 
@@ -202,8 +203,8 @@ func main() {
 
 释放行为：
 
-- 路径记录中的 root 无法归属当前 vpath 配置时返回 `ErrConfig`，且不会清除该记录；
-- 清除记录成功但归还信号量失败时返回 `ErrState`，记录已清除、配额保守泄漏，等待 `Reconcile` 修复。
+- `PlanRelease` 无记录返回 `Exists=false`；路径记录中的 root 无法归属当前 vpath 配置时返回 `ErrConfig`，且不会清除该记录；
+- `Release` 无记录直接成功；清除记录成功但归还信号量失败时返回 `ErrState`，记录已清除、配额保守泄漏，等待 `Reconcile` 修复。
 
 ### 4.3 本地路径
 
@@ -229,10 +230,17 @@ paths, err := engine.ResolveLocal("dat/1257010784/t1257010786_1257010815/ch109")
 
 ### 4.5 对账
 
+`PlanReconcile(ctx context.Context) (*ReconcilePlan, error)`：
+
+- 只读计算，不修改任何变量或信号量；返回 `Members []ReconcileMember` 与 `Warnings []string`；
+- 每个成员包含 `Pool`、`Root`、`QuotaGB`、`UsedGB`、`RecordCount`、`TargetFreeGB`、`CurrentFreeGB`、`SemaphoreExists`、`Delta`、`Action`（`none`/`update`/`create`）、`OverQuota`；
+- 路径记录归属规则与 `Reconcile` 相同：固定 path target 跳过；pool 成员计入已用容量；无法归属/格式错误记录跳过并写入 `Warnings`；已用超过 quota 时目标值钳制为 0 并告警；
+- 某个 pool 的 `ListSemas` 失败时仍返回其他 pool 的计算结果，并附带聚合错误。
+
 `Reconcile(ctx context.Context) error`：
 
+- 复用 `PlanReconcile` 的计算结果，按 `Action` 修复现有信号量或创建缺失信号量；不扫描文件系统；
 - 遍历 `vpath:path:*` 路径记录，按当前配置的 `vpath.unit_size_gb`、pool 成员和 `quota_gb` 重算每个成员的 `free-gb`；
-- 对每条记录按以下顺序归属：匹配 vpath 的固定 path target → 跳过（无配额）；匹配 vpath 的 pool 成员 → 计入该成员已用容量；无法归属的 vpath/root/格式错误记录 → 记录告警并跳过；
 - 已用容量超过配额时，`free-gb` 写为 `0` 并记录超额告警；
 - 缺失的成员信号量会按计算值创建；
 - 配置中不存在的 `vpath:free-gb:*` 信号量不会被修改；
@@ -333,7 +341,7 @@ if _, err := engine.GetRealPath(ctx, "preload-tar", key); errors.Is(err, vpath.E
 
 ## 8. 并发、幂等与配置变更约束
 
-- **写操作串行化**：同一 `Engine` 实例内 `Allocate`、`Release`、`Prepare`、`Reconcile` 通过互斥锁串行执行；跨进程仍要求单 router 单写者，不承诺跨调用分布式事务。
+- **写操作串行化**：同一 `Engine` 实例内 `Allocate`、`Release`、`Prepare`、`Reconcile` 通过互斥锁串行执行；跨进程仍要求单 router 单写者，不承诺跨调用分布式事务。go-scalebox CLI 的维护写命令（`delete`/`release`/`reconcile`）仅允许在维护窗口、与 router 分配/释放不并发时执行。
 - **幂等**：重复 `Allocate` 返回已有记录且不重复扣配额；重复 `Release` 无操作成功；重复 `Prepare` 不覆盖已有信号量。
 - **配置不可变**：路径记录存续期间不得修改相关 vpath 的 `unit_size_gb`、`targets` 以及所属 pool 成员/`quota_gb`。变更前必须先停止分配并 drain/release 现存记录，或执行对账后再变更。
 - **配额边界**：带 `quota_gb` 的 A1 池根目录只能经 `Allocate` 写入；绕过 vpath 直接写入池根不会被账本和 `Reconcile` 感知，会造成不可见超配。
@@ -353,6 +361,7 @@ if _, err := engine.GetRealPath(ctx, "preload-tar", key); errors.Is(err, vpath.E
 ## 9. 非目标
 
 - 不负责文件读写、拷贝、同步、副本一致性或存在性检查；
+- 核心 SDK 不负责物理数据删除；仅 go-scalebox CLI `vpath delete` 运维命令显式删除（见 CLI 设计文档）；
 - 不实现 FUSE、内核挂载或完整文件系统语义；
 - 不强制所有路径经过 vpath；明确路径可以在符合配额边界的前提下直接传递；
-- 首版不提供跨应用共享、多写入者协调、配置热更新、文件系统盘点/union 视图或自动清理物理数据。
+- 首版不提供跨应用共享、多写入者协调、配置热更新、文件系统盘点/union 视图、自动 GC 或跨节点远程删除。

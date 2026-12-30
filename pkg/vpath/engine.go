@@ -265,27 +265,48 @@ func (e *Engine) GetRealPath(ctx context.Context, vpathName, key string) (string
 	return "", errf(ErrNotAllocated, "vpath %q key %q has no path record", vpathName, key)
 }
 
-// Release clears the path record and refunds A1 quota. It is idempotent.
-func (e *Engine) Release(ctx context.Context, vpathName, key string) error {
+// ReleasePlan describes the record and quota change for a Release call.
+type ReleasePlan struct {
+	VpathName  string `json:"vpath"`
+	Key        string `json:"key"`
+	Exists     bool   `json:"exists"`
+	Root       string `json:"root,omitempty"`
+	Path       string `json:"path,omitempty"`
+	FixedPath  bool   `json:"fixed_path,omitempty"`
+	RefundPool string `json:"refund_pool,omitempty"`
+	RefundGB   int    `json:"refund_gb,omitempty"`
+}
+
+// PlanRelease inspects a path record without modifying state. It returns a
+// plan with Exists=false when no record exists. A record whose root cannot be
+// attributed to the current vpath config returns ErrConfig.
+func (e *Engine) PlanRelease(ctx context.Context, vpathName, key string) (*ReleasePlan, error) {
 	if err := validateKey(key); err != nil {
-		return err
+		return nil, err
 	}
 	vp, err := e.lookupVpath(vpathName)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	return e.planRelease(ctx, vp, vpathName, key)
+}
 
-	e.writeMu.Lock()
-	defer e.writeMu.Unlock()
-
+func (e *Engine) planRelease(ctx context.Context, vp *Vpath, vpathName, key string) (*ReleasePlan, error) {
 	recordName := pathRecordName(vpathName, key)
 	root, err := e.store.GetVar(ctx, recordName)
 	if err != nil {
-		return errwrap(ErrState, err, "get path record %q", recordName)
+		return nil, errwrap(ErrState, err, "get path record %q", recordName)
+	}
+	plan := &ReleasePlan{
+		VpathName: vpathName,
+		Key:       key,
+		Exists:    root != "",
 	}
 	if root == "" {
-		return nil
+		return plan, nil
 	}
+	plan.Root = root
+	plan.Path = joinRootKey(root, key)
 
 	refundPool := ""
 	fixedPath := false
@@ -299,21 +320,54 @@ func (e *Engine) Release(ctx context.Context, vpathName, key string) error {
 		}
 	}
 	if refundPool == "" && !fixedPath {
-		return errf(ErrConfig, "path record %q root %q does not match current vpath %q config",
+		return nil, errf(ErrConfig, "path record %q root %q does not match current vpath %q config",
 			recordName, root, vpathName)
 	}
-
-	if err := e.store.SetVar(ctx, recordName, ""); err != nil {
-		return errwrap(ErrState, err, "clear path record %q", recordName)
+	plan.FixedPath = fixedPath
+	plan.RefundPool = refundPool
+	if refundPool != "" {
+		if vp.UnitSizeGB <= 0 {
+			return nil, errf(ErrConfig, "vpath %q unit_size_gb must be > 0 for pool target %q",
+				vpathName, refundPool)
+		}
+		plan.RefundGB = vp.UnitSizeGB
 	}
-	if refundPool == "" {
+	return plan, nil
+}
+
+// Release clears the path record and refunds A1 quota. It is idempotent.
+func (e *Engine) Release(ctx context.Context, vpathName, key string) error {
+	if err := validateKey(key); err != nil {
+		return err
+	}
+	vp, err := e.lookupVpath(vpathName)
+	if err != nil {
+		return err
+	}
+
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+
+	plan, err := e.planRelease(ctx, vp, vpathName, key)
+	if err != nil {
+		return err
+	}
+	if !plan.Exists {
 		return nil
 	}
 
-	semaName := semaNameForMember(refundPool, root)
-	if _, err := e.store.AddSema(ctx, semaName, vp.UnitSizeGB); err != nil {
+	recordName := pathRecordName(vpathName, key)
+	if err := e.store.SetVar(ctx, recordName, ""); err != nil {
+		return errwrap(ErrState, err, "clear path record %q", recordName)
+	}
+	if plan.RefundPool == "" {
+		return nil
+	}
+
+	semaName := semaNameForMember(plan.RefundPool, plan.Root)
+	if _, err := e.store.AddSema(ctx, semaName, plan.RefundGB); err != nil {
 		logrus.Warnf("vpath: cleared path record %s but failed to refund %d GB to %s: %v",
-			recordName, vp.UnitSizeGB, semaName, err)
+			recordName, plan.RefundGB, semaName, err)
 		return errwrap(ErrState, err, "refund capacity semaphore %q", semaName)
 	}
 	return nil
