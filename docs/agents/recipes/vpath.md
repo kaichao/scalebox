@@ -8,7 +8,8 @@
 - 明确使用 **global scope**（全局共享根，有容量账本）还是 **local scope**（节点本地根，无账本）；
 - 准备好 `vpath-global.yaml`（必需）和 `vpath-local.yaml`（local scope 必需），放到 router/CLI 可读路径；
 - 应用有 `app_id`（CLI 用 `--app-id` 或 `APP_ID`）；
-- **写命令（`delete`/`release`/`reconcile`）只在维护窗口执行**：停止/router 不分配时运行，不要与流水线并发。
+- **应用代码运行期只使用 SDK 三个动作**：`Allocate`（写侧分配）、`GetRealPath`（读侧解析）、`Release`（生命周期结束清记录/配额）；物理数据由应用/清理模块先删除，成功后再 `Release`（失败不 `Release`）；
+- **写命令（`delete`/`release`/`reconcile`）只在维护窗口执行**：用于人工或残留清理/账本修复，不放进 router/模块热路径，也不与流水线并发。
 
 ## 步骤
 
@@ -91,10 +92,7 @@ func initApp() {
 		logrus.Fatalf("init vpath: %+v", err)
 	}
 	ctx := context.Background()
-	if err := vPath.Prepare(ctx); err != nil { // 创建缺失的 free-gb 信号量
-		logrus.Fatalf("vpath prepare: %+v", err)
-	}
-	if err := vPath.Reconcile(ctx); err != nil { // 按路径记录校正账本
+	if err := vPath.Reconcile(ctx); err != nil { // 创建缺失信号量并按路径记录校正账本
 		logrus.Fatalf("vpath reconcile: %+v", err)
 	}
 }
@@ -118,6 +116,8 @@ paths, err := vPath.ResolveLocal("dat/<obsID>/<subDir>")
 
 要点：
 
+- 应用运行期只使用 `Allocate` / `GetRealPath` / `Release`；启动初始化调用一次 `Reconcile`（同时创建缺失信号量并校正账本），不需要再调用 `Prepare`；
+- 物理清理由应用/清理模块负责：**先删除物理文件/目录，成功后再 `Release`**；删除失败时不要 `Release`；不要用 CLI `delete` 替代应用清理；
 - 带 `quota_gb` 的 A1 池根**只能经 `Allocate` 写入**；绕过 vpath 直接写会漏账、超配；
 - `Allocate`/`GetRealPath` 返回 `root + "/" + key` 的完整路径，拼路径时不要再重复加前缀；
 - 路径记录存续期间不要修改该 vpath 的 `unit_size_gb`、targets 或 pool 成员/quota；
@@ -179,6 +179,7 @@ scalebox ssh <host> scalebox vpath delete "dat/<obsID>/<subDir>" --scope local \
 
 注意：
 
+- 应用代码内不要调用 `scalebox vpath delete`/`release`/`reconcile`：它们是维护窗口命令，与 router 分配/释放互斥；应用清理使用“物理删除成功后 `Release`”；
 - 全局 `delete` 要求记录存在、root 归属当前配置且共享盘已挂载；root 不可访问会报错且不改状态；
 - 物理删除失败不会释放配额；物理删除成功但状态释放失败时记录/账本可能残留，重试或 `reconcile`；
 - 本地 `delete --scope local` 不读写共享状态、不修改信号量；多候选根默认全部处理，可用 `--root-index N` 限定；
@@ -193,11 +194,11 @@ scalebox semaphore ls vpath:free-gb:<pool>: --app-id=<app_id> --leaf-only
 
 ## 判据
 
-- `vpath validate` 输出 `OK`；router 启动 `Prepare` + `Reconcile` 无错误；
+- `vpath validate` 输出 `OK`；router 启动 `Reconcile` 无错误（无需再调 `Prepare`）；
 - `vpath status` 中每个成员 `ACTION=none`，`RECORDS` 与该根上的数据单元数一致，`used_gb = records × unit_size_gb`；
 - `release` 后记录消失、A1 成员 `free-gb` 增加 `unit_size_gb`，物理文件不变；
 - `delete` 后物理目标不存在、记录清除、`free-gb` 正确归还；`--dry-run` 不改变任何文件或状态；
-- 维护窗口外不应有 CLI 写命令；执行后 `status` 无异常 action。
+- 应用运行期代码中没有 CLI `delete`/`release`/`reconcile` 调用；维护窗口外不应有 CLI 写命令；执行后 `status` 无异常 action。
 
 ## 失败下一步
 

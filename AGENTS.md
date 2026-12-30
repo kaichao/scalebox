@@ -26,7 +26,7 @@
 | slot 运行态 / 等待原因 / 心跳 / 空闲预算 | [`docs/reference/slot-runtime.md`](./docs/reference/slot-runtime.md)、[`20-diagnosis.md`](./docs/agents/20-diagnosis.md) |
 | 在 WebUI 里查 App 数据 / 写只读 SQL 视图 | [`docs/reference/data-view.md`](./docs/reference/data-view.md)、[`WebUI 指南`](./docs/cn/source/application/7_webui.md) |
 | 跨集群 queue 查看/清空 | [`docs/reference/cli.md`](./docs/reference/cli.md) 的 `scalebox queue`、WebUI Coordination → Queues |
-| 多根存储映射 / 容量配额 / 数据单元清理 | [`vpath 参考`](./docs/reference/vpath.md)、[`vpath 配方`](./docs/agents/recipes/vpath.md)、[`pkg/vpath README`](./pkg/vpath/README.md) |
+| 多根存储映射 / 容量配额 / 数据单元清理 | [`vpath 参考`](./docs/reference/vpath.md)、[`vpath 配方`](./docs/agents/recipes/vpath.md)、[`pkg/vpath README`](./pkg/vpath/README.md)（运行期只用 `Allocate`/`GetRealPath`/`Release`；CLI `delete`/`release`/`reconcile` 是维护窗口命令） |
 | task header / 信号量 / 变量 / 环境变量 / RPC | [`docs/reference/`](./docs/reference/)（`task-headers.md`、`semaphore-variable.md`、`env-vars.md`、`rpc.md`） |
 | 写模块脚本、接口文件（sink/task-exec） | [`features/agent-interface-files/README.md`](./features/agent-interface-files/README.md) |
 | 任务回流 / `_` header 传播 | [`features/headers-propagation/README.md`](./features/headers-propagation/README.md) |
@@ -52,7 +52,7 @@
 9. **两套信号量 API 不要混用**（INV-11）。
 10. 模块容器优先用 `code_path` 挂到 `/app/bin`；容器路径有白名单（INV-17）。
 11. host 必须与模块同 cluster 且 `status=ON`：非 ON 的 host 不启动 slot、不派发任务。host OFF 时 controld 下发 `slot_action=stop`，并级联复位该 host 上的活动 slot（预分配→READY，动态→OFF）；空闲退出只是 agent 不可达时的兜底。`DRAINING` + `skip_draining_host=yes` 同样 stop（INV-16/21）。
-12. 带 `quota_gb` 的 vpath A1 池根只能经 `Allocate` 写入；物理删除仅用 `scalebox vpath delete`（维护窗口、`--yes`、不删文件用 `release`）；`vpath:free-gb:*` 异常用 `vpath reconcile` 修复，不要手改（INV-27）。
+12. 带 `quota_gb` 的 vpath A1 池根只能经 `Allocate` 写入；应用运行期只用 `Allocate`/`GetRealPath`/`Release`，物理清理由应用先删除成功后再 `Release`；CLI `delete`/`release`/`reconcile` 是维护窗口命令，不进 router/模块热路径；`vpath:free-gb:*` 异常用 `vpath reconcile` 修复，不要手改（INV-27）。
 
 ## 常用命令
 

@@ -77,8 +77,9 @@ scalebox app delete --app-id N
 `scalebox vpath` 提供多根路径映射与容量管理：`validate`、`show`、`get-real-path`、
 `records`、`status`、`reconcile`、`release`、`delete`。配置 schema、状态命名和维护约束见
 [vpath 参考](https://github.com/kaichao/scalebox/blob/dev/docs/reference/vpath.md)；
-`delete`/`release`/`reconcile` 是维护窗口单写者操作，不要与 router 分配并发，
-物理删除仅在维护窗口使用 `scalebox vpath delete --yes`。
+应用运行期只使用 SDK 的 `Allocate`/`GetRealPath`/`Release`，物理数据由应用先删除成功后再 `Release`。
+`delete`/`release`/`reconcile` 是维护窗口单写者运维命令，不要与 router 分配并发，也不要写进
+router/模块热路径；人工维护清理使用 `scalebox vpath delete --yes`。
 
 ## 3.3 语义补充
 

@@ -223,9 +223,10 @@ vtask-tail   : 完成标记（controld doVTaskFinished 自动归还额度）
 `github.com/kaichao/scalebox/pkg/vpath`，不要在 router 里手写选根/配额逻辑：
 
 - global schema `vpath-global.yaml` 定义 A1 池成员 `roots`（每个物理根各自的 `quota_gb`）与 `vpaths`（`unit_size_gb`/加权 `targets`）；local schema `vpath-local.yaml` 定义节点本地根 profiles；
-- Go router 调用 `LoadConfig`/`New`/`Prepare`/`Reconcile`，写侧 `Allocate`、读侧 `GetRealPath`、生命周期结束 `Release`；本地候选路径用 `ResolveLocal`；
-- CLI `scalebox vpath` 提供 `validate`/`show`/`get-real-path`/`records`/`status`/`reconcile`/`release`/`delete`；`delete`/`release`/`reconcile` 是**维护窗口单写者**操作，不要与 router 并发；
-- 核心 SDK 不读写/删除文件；带 `quota_gb` 的池根只能经 `Allocate` 写入；物理删除仅用 `scalebox vpath delete`（`--yes`，目录 `--recursive`）；
+- Go router 调用 `LoadConfig`/`New`，启动初始化调用一次 `Reconcile`（同时创建缺失信号量并校正账本，无需再调 `Prepare`）；运行期写侧 `Allocate`、读侧 `GetRealPath`、生命周期结束 `Release`；本地候选路径按需用 `ResolveLocal`；
+- 应用运行期只使用 `Allocate`/`GetRealPath`/`Release`；物理数据由应用/清理模块先删除，成功后再 `Release`（失败不 `Release`）；
+- CLI `scalebox vpath` 提供 `validate`/`show`/`get-real-path`/`records`/`status`/`reconcile`/`release`/`delete`；其中 `delete`/`release`/`reconcile` 是**维护窗口单写者**运维命令，不要放进 router/模块热路径，也不要与 router 并发；
+- 核心 SDK 不读写/删除文件；带 `quota_gb` 的池根只能经 `Allocate` 写入；
 - 参考：[vpath 参考](../../reference/vpath.md)、[vpath 配方](../../agents/recipes/vpath.md)、[INV-27](../../agents/10-invariants.md)。
 
 ### 4.6 时序标记

@@ -68,7 +68,8 @@
 | 数据单元 | data unit / `key` | 相对根的规范化路径（文件或子目录）；在 vpath 命名空间内唯一 | `reference/vpath.md` |
 | 路径记录 | path record `vpath:path:<vpath>:<key>` | 共享变量，值为分配的物理 root；`root + "/" + key` 即完整路径 | `reference/vpath.md`、INV-27 |
 | 容量账本 | `vpath:free-gb:<pool>:<memberRoot>` | 信号量，值为剩余 GB；`Reconcile` 按路径记录和配置重算 | `reference/vpath.md`、INV-27 |
-| 运维命令 | `vpath status/reconcile/release/delete` | 查看容量、修复账本、释放记录、删除物理数据；写命令仅维护窗口执行 | `reference/vpath.md`、`recipes/vpath.md` |
+| 运行期三动作 | `Allocate` / `GetRealPath` / `Release` | 应用代码只用这三动作；物理清理先删文件/目录成功后再 `Release` | `reference/vpath.md`、INV-27 |
+| 运维命令 | `vpath status/reconcile/release/delete` | 查看容量、修复账本、释放记录、删除物理数据；写命令仅维护窗口执行，不进应用热路径 | `reference/vpath.md`、`recipes/vpath.md` |
 
 ## 绑定与落点
 

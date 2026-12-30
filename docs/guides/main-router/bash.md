@@ -268,7 +268,7 @@ scalebox vpath get-real-path "dat/<obsID>/<subDir>" --scope local \
   --global-config=/shared/vpath-global.yaml \
   --local-config=/shared/vpath-local.yaml --app-id=<app_id>
 
-# 容量状态 / 维护（写操作仅在维护窗口，且不与 router 并发）
+# 容量状态 / 维护（写操作仅在维护窗口，且不与 router 并发；运行期脚本不调用写命令）
 scalebox vpath status --global-config=/shared/vpath-global.yaml --app-id=<app_id>
 scalebox vpath reconcile --dry-run --global-config=/shared/vpath-global.yaml --app-id=<app_id>
 scalebox vpath release <vpath> <key> --global-config=/shared/vpath-global.yaml --app-id=<app_id> --dry-run
@@ -276,8 +276,10 @@ scalebox vpath delete <vpath> <key> --global-config=/shared/vpath-global.yaml --
 ```
 
 Bash 主路由没有 `vpath allocate` CLI（首版不提供），需要**写入分配**（`Allocate`）时改用
-Go 主路由/小工具调用 SDK；不要直接把带 `quota_gb` 的池根当作普通路径写入。物理删除只在维护窗口用
-`delete --yes`（目录加 `--recursive`），本地数据在目标节点用 `--scope local`。
+Go 主路由/小工具调用 SDK；不要直接把带 `quota_gb` 的池根当作普通路径写入。运行期脚本只做只读查询
+（`get-real-path`/`records`/`status`）；`delete`/`release`/`reconcile` 仅在维护窗口人工执行，
+不写入 router 脚本。应用物理清理先删除文件/目录，成功后再由 Go SDK/清理流程 `Release`；
+本地数据在目标节点用 `--scope local` 维护清理。
 详见 [vpath 配方](../../agents/recipes/vpath.md) 与 [INV-27](../../agents/10-invariants.md)。
 
 ## 5. 常见坑

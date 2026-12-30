@@ -273,13 +273,12 @@ import (
 	"github.com/kaichao/scalebox/pkg/vpath/scaleboxstore"
 )
 
-// initApp：加载 global/local schema，Prepare 初始化缺失账本，Reconcile 按记录校正
+// initApp：加载 global/local schema，启动 Reconcile 同时创建缺失信号量并按记录校正账本
 cfg, err := vpath.LoadConfig("/shared/vpath-global.yaml", "/shared/vpath-local.yaml")
 // err 处理...
 vPath, err = vpath.New(cfg, scaleboxstore.New(appID), vpath.Options{AppID: appID})
 // err 处理...
-_ = vPath.Prepare(ctx)
-_ = vPath.Reconcile(ctx)
+_ = vPath.Reconcile(ctx) // 不需要再调用 Prepare
 
 // 写侧分配（幂等，返回完整物理路径）；读侧 GetRealPath；结束时 Release 清记录/配额
 realPath, err := vPath.Allocate(ctx, "preload-tar", "tar/<obsID>/<fileName>")
@@ -289,10 +288,12 @@ err = vPath.Release(ctx, "preload-tar", "tar/<obsID>/<fileName>")
 localPaths, err := vPath.ResolveLocal("dat/<obsID>/<subDir>")
 ```
 
-要点：`Allocate`/`GetRealPath` 已返回 `root + "/" + key`，不要重复拼接；带 `quota_gb`
-的池根只能经 `Allocate` 写入；核心 SDK 不读写/删除文件，物理删除只用维护窗口的
-`scalebox vpath delete`（先 `--dry-run`，实际执行 `--yes`，目录 `--recursive`）；
-`vpath status`/`reconcile` 用于查看和修复容量账本。详见
+要点：应用运行期只使用 `Allocate`/`GetRealPath`/`Release`；启动初始化调用一次 `Reconcile`
+（同时创建缺失信号量并校正账本，无需再调 `Prepare`）；`Allocate`/`GetRealPath` 已返回
+`root + "/" + key`，不要重复拼接；带 `quota_gb` 的池根只能经 `Allocate` 写入；核心 SDK
+不读写/删除文件，应用物理清理时先删除文件/目录，成功后再 `Release`（失败不 `Release`）。
+CLI `delete`/`release`/`reconcile` 是维护窗口运维命令，不要放进 router 热路径；
+`vpath status` 可只读查看容量账本。详见
 [vpath 参考](../../reference/vpath.md)、[vpath 配方](../../agents/recipes/vpath.md)、[INV-27](../../agents/10-invariants.md)。
 
 ## 5. 错误处理与幂等

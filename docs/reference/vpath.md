@@ -3,15 +3,16 @@
 > 唯一信源：vpath 的配置 schema、运行时状态、SDK/CLI 接口与维护约束以本页为准。
 > 语义说明与操作方法见 [`recipes/vpath.md`](../agents/recipes/vpath.md)、
 > [`pkg/vpath/README.md`](../../pkg/vpath/README.md)；完整设计见 go-scalebox `docs/vpath-design.md`。
-> 最后校验：2026-12-30，对照 `pkg/vpath@bb247cb` 与 go-scalebox `cmd/cli/vpath/` 工作区。
+> 最后校验：2026-12-30，对照 `pkg/vpath@2996f10` 与 go-scalebox `cmd/cli/vpath/` 工作区。
 
 ## 1. 定位与边界
 
 - vpath 是**应用级路径映射与 A1/A2 容量分配 SDK**，把逻辑数据单元 `(vpath, key)` 映射到物理路径；
 - 核心 SDK（`github.com/kaichao/scalebox/pkg/vpath`）**不读写文件、不检查存在性、不创建/删除目录、不扫描文件系统**，也不实现 FUSE 或 OS mount；
-- 物理删除只通过 go-scalebox CLI 的 `scalebox vpath delete` 显式执行（见 §5）；
+- 应用运行期推荐只使用 `Allocate` / `GetRealPath` / `Release` 三个动作；物理数据由数据所有者/清理模块删除，删除成功后再调用 `Release`，删除失败不要 `Release`；
+- go-scalebox CLI 的 `scalebox vpath delete` 是维护窗口运维命令（见 §5），用于人工/残留清理；CLI 写命令（`delete`/`release`/`reconcile`）不得进入 router/模块热路径；
 - 运行时状态复用应用的共享变量和信号量，按 `app_id` 隔离；
-- 正常流水线期间单应用单 router 写者；CLI 写命令（`delete`/`release`/`reconcile`）仅在维护窗口执行，与 router 的 `Allocate`/`Release` 不并发；首版不提供跨进程锁或跨调用事务。
+- 正常流水线期间单应用单 router 写者；CLI 写命令不与 router 的 `Allocate`/`Release` 并发；首版不提供跨进程锁或跨调用事务。
 
 ## 2. 配置
 
@@ -87,26 +88,33 @@ profiles:
 
 ## 4. SDK（`github.com/kaichao/scalebox/pkg/vpath`）
 
+**应用编程模型（推荐）**
+
+- 运行期只使用三个动作：写侧 `Allocate`、读侧 `GetRealPath`、生命周期结束 `Release`；不要把 CLI 写命令写进应用代码；
+- 启动初始化调用一次 `Reconcile`（同时创建缺失的 `free-gb` 信号量和按路径记录校正账本）；只读进程可不调用；`Prepare` 仅为单独初始化/兼容保留，调用 `Reconcile` 时无需先调用；
+- 应用负责物理数据清理时：**先删除物理文件/目录，成功后再 `Release`**；物理删除失败时保留记录/配额，不要 `Release`；
+- `PlanRelease` / `PlanReconcile` 主要供 CLI/运维做只读预检和状态展示，正常业务代码不需要调用。
+
 | API | 说明 |
 |---|---|
 | `LoadConfig(globalPath, localPath)` / `ValidateConfig(cfg)` | 读取、严格解析并校验配置；`localPath` 可为空 |
 | `New(cfg, store, opts)` | 构造 `Engine`；`opts.AppID` 缺省读 `APP_ID`，`Cluster` 读 `MY_APP_CLUSTER`，`Hostname` 读 `HOSTNAME`/系统主机名 |
-| `Prepare(ctx)` | 为缺失的 A1 池成员创建 `free-gb` 信号量，初值 `quota_gb`；不覆盖已有值 |
+| `Prepare(ctx)` | 为缺失的 A1 池成员创建 `free-gb` 信号量，初值 `quota_gb`；不覆盖已有值；调用 `Reconcile` 时无需先调用 |
 | `Allocate(ctx, vpath, key) (string, error)` | 幂等分配/解析，返回完整物理路径；A1 扣减 `unit_size_gb`；写记录失败时回滚配额 |
 | `GetRealPath(ctx, vpath, key) (string, error)` | 只读解析；无记录仅单一固定 path target 可返回；否则 `ErrNotAllocated` |
-| `PlanRelease(ctx, vpath, key) (*ReleasePlan, error)` | 只读预检：`Exists`、`Root`、`Path`、`FixedPath`、`RefundPool`、`RefundGB`；root 无法归属当前配置返回 `ErrConfig` |
+| `PlanRelease(ctx, vpath, key) (*ReleasePlan, error)` | 只读预检（CLI/运维用）：`Exists`、`Root`、`Path`、`FixedPath`、`RefundPool`、`RefundGB`；root 无法归属当前配置返回 `ErrConfig` |
 | `Release(ctx, vpath, key) error` | 幂等清除记录并归还 A1 配额；不删除物理数据 |
 | `ListRecords(ctx, vpath, keyPrefix)` | 查询路径记录（按 vpath、key 排序） |
 | `ResolveLocal(key) ([]string, error)` | 只读返回当前节点匹配本地根的有序候选路径，不写状态 |
 | `Mount(vpath, mountDir)` / `ResolveLogical` / `AllocateLogical` / `ReleaseLogical` | 进程内逻辑目录别名及最长前缀消费；不持久化 |
-| `PlanReconcile(ctx) (*ReconcilePlan, error)` | 只读计算各池成员目标 `free-gb`、当前值、差异、`Action`（`none`/`update`/`create`）、`UsedGB`、`RecordCount`、`Warnings` |
+| `PlanReconcile(ctx) (*ReconcilePlan, error)` | 只读计算（CLI/运维用）各池成员目标 `free-gb`、当前值、差异、`Action`（`none`/`update`/`create`）、`UsedGB`、`RecordCount`、`Warnings` |
 | `Reconcile(ctx) error` | 复用计划修复/创建 `free-gb` 信号量；不删记录/文件 |
 
 `Store` 适配器：应用侧 `pkg/vpath/scaleboxstore.New(appID)`（经 `pkg/client` gRPC）；go-scalebox CLI 侧 `internal/grpc.NewVpathStore`。错误哨兵：`ErrConfig`、`ErrVpathNotFound`、`ErrInvalidKey`、`ErrNotAllocated`、`ErrInsufficientCapacity`、`ErrNoLocalProfile`、`ErrState`、`ErrNoMount`，用 `errors.Is` 判断。
 
 ## 5. CLI（`scalebox vpath`）
 
-`validate`、`show` 是纯本地配置命令，不需要 `app_id`；其他运行时命令需要 `--app-id` 或 `APP_ID`（local scope 不访问共享状态，但当前 CLI 仍校验 app-id）。公共 flags：`--global-config`、`--local-config`、`--app-id`。
+`validate`、`show` 是纯本地配置命令，不需要 `app_id`；其他运行时命令需要 `--app-id` 或 `APP_ID`（local scope 不访问共享状态，但当前 CLI 仍校验 app-id）。公共 flags：`--global-config`、`--local-config`、`--app-id`。CLI 是查询/维护接口，不替代应用运行期的 SDK 调用。
 
 | 命令 | 作用 |
 |---|---|
@@ -139,6 +147,7 @@ profiles:
 
 ### 5.2 维护窗口约束
 
+- **运行期边界**：应用代码只用 SDK 的 `Allocate`/`GetRealPath`/`Release`；下面 `delete`/`release`/`reconcile` 是维护窗口运维命令，不要由 router/模块在流水线热路径调用；
 - `delete`、`release`、`reconcile` 会写共享状态，必须在维护窗口执行，不能与 router 的 `Allocate`/`Release` 并发；
 - `Engine` 的互斥锁只覆盖单进程内写操作，不提供跨进程锁；
 - `status`、`reconcile --dry-run`、`release --dry-run`、`delete --dry-run` 不写状态；

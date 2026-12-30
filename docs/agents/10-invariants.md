@@ -32,7 +32,7 @@
 24. 短任务回流会压死主路由，**加 router 实例解决不了**（同一来源只能单实例）：只能在算法侧把 N 个短任务聚合成 1 个粗粒度任务，用 `sink_modules` 直连下游（INV-24）。
 25. 空闲预算是**最后一批 task 之后**的预算：非空 task 批次会重置；非正整数/非法值回落 100；`always_running` 豁免（INV-25）。
 26. 代跑（assist/全局槽）的数据前提由应用负责：任务必须带 `node_data_header` 声明的非空 header；代跑产物留在执行节点本地，下游必须跟到执行节点（`to_ip`），且该节点要有下游槽（INV-26）。
-27. vpath A1 池根（带 `quota_gb`）只能经 `Allocate` 写入；`Release`/`reconcile` 只改记录和 `free-gb` 账本，物理删除只用 `scalebox vpath delete`（维护窗口、不并发 router）；`reconcile` 不能恢复丢失的记录（INV-27）。
+27. vpath A1 池根（带 `quota_gb`）只能经 `Allocate` 写入；应用运行期只用 `Allocate`/`GetRealPath`/`Release`，物理数据由应用先删成功后再 `Release`；CLI `delete`/`release`/`reconcile` 是维护窗口命令，不进 router/模块热路径；`reconcile` 不能恢复丢失记录（INV-27）。
 
 ---
 
@@ -252,19 +252,19 @@
 
 ### INV-27 vpath 池根写入边界与维护窗口
 
-- **现象**：绕过 vpath 直接往带 `quota_gb` 的 A1 池根写数据，或手工修改 `vpath:free-gb:*` 信号量，导致容量账本与实际占用不一致；并发执行 `scalebox vpath delete`/`release`/`reconcile` 与 router 分配，出现记录或配额竞态。
+- **现象**：绕过 vpath 直接往带 `quota_gb` 的 A1 池根写数据，或手工修改 `vpath:free-gb:*` 信号量，导致容量账本与实际占用不一致；在流水线热路径调用 CLI `delete`/`release`/`reconcile`，或并发执行这些命令与 router 分配，出现单写者/记录/配额竞态。
 - **规则**：
   1. 带 `quota_gb` 的 A1 池根只能经 `vpath.Allocate` 写入（写入前调用，使用返回的完整路径）；路径记录存续期间不得修改该 vpath 的 `unit_size_gb`/targets 或 pool 成员/`quota_gb`；
   2. 路径记录（`vpath:path:<vpath>:<key>`）和容量账本（`vpath:free-gb:<pool>:<memberRoot>`）由 vpath 维护：`Release` 只清记录/归还配额，不删物理文件；`Reconcile` 只按现有记录+配置校准账本，不能重建丢失的记录，也不能判断物理数据是否已删除；
-  3. 物理删除只通过 `scalebox vpath delete`（默认 global：先校验记录归属/root 可访问/路径不逃逸，物理删除成功后才 Release；目录需 `--recursive`，实际执行需 `--yes`；local scope 在目标节点执行且不改共享状态）；
-  4. CLI 写命令（`delete`/`release`/`reconcile`）必须在维护窗口执行，与 router 的 `Allocate`/`Release` 不并发；SDK 互斥锁只覆盖单进程，没有跨进程锁；
-  5. 账本异常用 `scalebox vpath status` 查看、`reconcile --dry-run` 预览、`reconcile` 修复，不要手改 `free-gb` 信号量。
-- **为什么**：容量账本只在 `Allocate`/`Release` 中扣减/归还；绕过写入或手改信号量会让记账与物理占用脱节，表现为超配、`ErrInsufficientCapacity` 或错误释放；`Reconcile` 的数据来源是路径记录而非磁盘扫描。
-- **反例/后果**：直接写入池根导致超配；先删文件后 Release 失败导致记录残留/配额泄漏；在流水线运行时执行 `delete` 与 router 竞争；手改信号量后 `status`/router 分配异常。
+  3. 应用运行期只调用 SDK 的 `Allocate`/`GetRealPath`/`Release`；物理数据由数据所有者/清理模块负责删除：先删除物理文件/目录，成功后再调用 `Release`；删除失败时不要 `Release`，保留记录/配额便于重试或维护；
+  4. CLI `scalebox vpath delete`、`release`、`reconcile` 是维护窗口运维命令，用于人工清理、残留元数据释放和账本修复，不得在 router/模块热路径调用；其中 global `delete` 先校验记录归属/root 可访问/路径不逃逸，物理删除成功后才 `Release`（目录需 `--recursive`，实际执行需 `--yes`），local scope 在目标节点执行且不改共享状态；
+  5. CLI 写命令（`delete`/`release`/`reconcile`）必须在维护窗口执行，与 router 的 `Allocate`/`Release` 不并发；SDK 互斥锁只覆盖单进程，没有跨进程锁；账本异常用 `status` 查看、`reconcile --dry-run` 预览、`reconcile` 修复，不要手改 `free-gb` 信号量。
+- **为什么**：容量账本只在 `Allocate`/`Release` 中扣减/归还；绕过写入或手改信号量会让记账与物理占用脱节，表现为超配、`ErrInsufficientCapacity` 或错误释放；`Reconcile` 的数据来源是路径记录而非磁盘扫描；物理清理与 `Release` 分离，必须由数据所有者保证删除完成后再归还配额。
+- **反例/后果**：直接写入池根导致超配；应用先 `Release` 再删文件，删除失败时配额已释放导致超配；在流水线运行时调用 CLI `delete`/`release`/`reconcile` 与 router 竞争；手改信号量后 `status`/router 分配异常。
 - **源码指针**：`pkg/vpath/engine.go`、`pkg/vpath/reconcile.go`（`PlanRelease`/`PlanReconcile`）、`go-scalebox/cmd/cli/vpath/`（`delete`/`release`/`reconcile`/`status`）。
 - **置信度**：已交叉验证（SDK 源码与设计文档 + app-mwa beam-form 接入）。
 - **适用范围**：使用 vpath 做全局/本地路径映射与容量分配的应用。
-- **一句话**：**池根只走 Allocate，物理删除只走维护窗口的 `vpath delete`，账本异常用 `reconcile` 而不是手改信号量。**
+- **一句话**：**池根只走 Allocate；运行期只做 Allocate/GetRealPath/Release，物理清理先删数据成功后再 Release；CLI 写命令只在维护窗口，账本异常用 `reconcile` 修复。**
 
 ## 5. 可观测
 

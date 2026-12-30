@@ -58,7 +58,9 @@ task add（入口，body 走 stdin，可带 -H header）
 
 - **配置**：`vpath-global.yaml` 定义 A1 池成员 `roots`（`pool`/`path`/`quota_gb`）与 `vpaths`（`unit_size_gb`/加权 `targets`）；`vpath-local.yaml` 定义节点本地根 `profiles`；
 - **状态**：路径记录变量 `vpath:path:<vpath>:<key>`（值 = 物理 root）；容量账本信号量 `vpath:free-gb:<pool>:<memberRoot>`（值 = 剩余 GB）；
-- **边界**：核心 SDK 不读写/删除文件；`release` 只清记录和配额，`reconcile` 只按记录+配置修复账本，物理删除仅通过维护窗口的 `scalebox vpath delete`；
+- **运行期**：应用只使用 `Allocate` / `GetRealPath` / `Release`；启动初始化可调用一次 `Reconcile`（同时创建缺失信号量并按路径记录校正账本），不需要再调用 `Prepare`；
+- **物理清理**：核心 SDK 不读写/删除文件；数据所有者先删除物理文件/目录，成功后再调用 `Release`，删除失败不要 `Release`；
+- **运维边界**：CLI `delete`/`release`/`reconcile` 只在维护窗口用于人工或残留清理/账本修复，不进入 router/模块热路径；`status` 为只读检查；
 - 带 `quota_gb` 的 A1 池根只能经 `Allocate` 写入，绕过会造成账本不可见的超配。
 
 详见 [vpath 参考](../reference/vpath.md)、[vpath 配方](recipes/vpath.md) 与 [INV-27](10-invariants.md)。
