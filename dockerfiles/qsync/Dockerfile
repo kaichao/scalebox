@@ -1,4 +1,4 @@
-ARG QSYNC_IMAGE=qsync:dev
+ARG QSYNC_IMAGE=kaichao/qsync:latest
 FROM ${QSYNC_IMAGE}
 
 LABEL maintainer="kaichao"
@@ -25,6 +25,7 @@ ENV \
     # LOCAL / SSH
     SOURCE_MODE= \
     TARGET_MODE= \
+    SOURCE_JUMP= \
     TARGET_JUMP= \
     KEEP_SOURCE=yes \
     PARALLEL= \
@@ -35,6 +36,7 @@ ENV \
     INFLIGHT_CHUNKS= \
     CONNECT_TIMEOUT= \
     IDLE_TIMEOUT= \
+    BW_LIMIT= \
     PORT_RANGE= \
     REMOTE_BIN= \
     SERVER_SOCKET= \
@@ -46,7 +48,7 @@ ENV \
     QUIC_CONNECTIONS= \
     QUIC_UDP_BUFFER= \
     TCP_SOCKET_BUFFER= \
-    OVERWRITE=no \
+    OVERWRITE=yes \
     BLAKE3=no \
     VERBOSE=no \
     WORK_DIR=

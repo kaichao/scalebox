@@ -9,11 +9,14 @@ mkdir -p /tmp/scalebox /dev/shm/scalebox
 # 重定向标准输出和标准错误到不同的文件，同时保留原始输出
 exec > >(tee /tmp/scalebox/stdout-node-agent) 2> >(tee /tmp/scalebox/stderr-node-agent >&2)
 
+GOAGENT_PID=""
+SSHD0_PID=""
 DATA_SERVER_PID=""
+REPORT_LOOP_PID=""
+CLEANUP_DONE=0
 DATA_SERVER_SOCKET="${DATA_SERVER_SOCKET:-/tmp/scalebox/qsync.sock}"
 DATA_SERVER_BIN="${DATA_SERVER_BIN:-/tmp/scalebox/qsync}"
 DATA_SERVER_LOG="${DATA_SERVER_LOG:-/tmp/scalebox/data-server.log}"
-REPORT_LOOP_PID=""
 HOST_STATUS_INTERVAL="${HOST_STATUS_INTERVAL:-300}"
 HOST_STATUS_RETRY_SECONDS="${HOST_STATUS_RETRY_SECONDS:-30}"
 if ! [[ "$HOST_STATUS_INTERVAL" =~ ^[0-9]+$ ]] || [ "$HOST_STATUS_INTERVAL" -le 0 ]; then
@@ -32,7 +35,7 @@ function report_host_status_loop() {
     fi
     trap 'if [ -n "$sleep_pid" ]; then kill "$sleep_pid" 2>/dev/null; fi; exit 0' TERM INT
     while true; do
-        if /app/share/bin/report-host-status.sh; then
+        if timeout --foreground --kill-after=2s 20s /app/share/bin/report-host-status.sh; then
             retry="${HOST_STATUS_RETRY_SECONDS}"
             if [ "$retry" -le 0 ]; then
                 retry=30
@@ -53,12 +56,37 @@ function report_host_status_loop() {
     done
 }
 
-function stop_report_loop() {
-    if [ -n "$REPORT_LOOP_PID" ]; then
-        kill "$REPORT_LOOP_PID" 2>/dev/null
-        wait "$REPORT_LOOP_PID" 2>/dev/null
-        REPORT_LOOP_PID=""
+# 停止进程：先 TERM，等待 grace 个 0.1s，仍未退出则 KILL
+function stop_pid_bounded() {
+    local pid="$1"
+    local grace="${2:-20}"
+    local i=0
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+    if kill -0 "$pid" 2>/dev/null; then
+        kill -TERM "$pid" 2>/dev/null || true
+        while kill -0 "$pid" 2>/dev/null && [ "$i" -lt "$grace" ]; do
+            sleep 0.1
+            i=$((i+1))
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            echo "cleanup: pid ${pid} still alive, sending SIGKILL"
+            kill -KILL "$pid" 2>/dev/null || true
+        fi
     fi
+}
+
+# report loop 以 setsid 启动（PID=PGID），整组停止避免遗留 ssh/scalebox 子进程
+function stop_report_loop() {
+    [[ "$REPORT_LOOP_PID" =~ ^[0-9]+$ ]] || { REPORT_LOOP_PID=""; return 0; }
+    local pid="$REPORT_LOOP_PID" i
+    kill -TERM -- "-${pid}" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    for i in $(seq 1 10); do
+        kill -0 -- "-${pid}" 2>/dev/null || break
+        sleep 0.1
+    done
+    kill -KILL -- "-${pid}" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    REPORT_LOOP_PID=""
 }
 
 # Start the data-server (qsync persistent server) in the background.
@@ -116,63 +144,109 @@ function start_data_server() {
 
     echo "data-server did not become ready at ${DATA_SERVER_SOCKET}; log follows:" >&2
     new_log >&2
-    kill "$DATA_SERVER_PID" 2>/dev/null
+    stop_pid_bounded "$DATA_SERVER_PID" 20
     wait "$DATA_SERVER_PID" 2>/dev/null
     DATA_SERVER_PID=""
     return 1
 }
 
 function stop_data_server() {
-    if [ -z "$DATA_SERVER_PID" ]; then
-        return 0
-    fi
+    [[ "$DATA_SERVER_PID" =~ ^[0-9]+$ ]] || { DATA_SERVER_PID=""; return 0; }
     if command -v qsync >/dev/null 2>&1; then
-        qsync server --stop --control-socket "$DATA_SERVER_SOCKET" >/dev/null 2>&1
+        timeout --kill-after=1s 3s qsync server --stop --control-socket "$DATA_SERVER_SOCKET" >/dev/null 2>&1 || true
     fi
-    local i
-    for i in $(seq 1 20); do
-        if ! kill -0 "$DATA_SERVER_PID" 2>/dev/null; then
-            break
-        fi
-        sleep 0.1
-    done
-    if kill -0 "$DATA_SERVER_PID" 2>/dev/null; then
-        kill "$DATA_SERVER_PID" 2>/dev/null
-    fi
-    wait "$DATA_SERVER_PID" 2>/dev/null
+    stop_pid_bounded "$DATA_SERVER_PID" 20
+    wait "$DATA_SERVER_PID" 2>/dev/null || true
     rm -f "$DATA_SERVER_SOCKET"
     DATA_SERVER_PID=""
 }
 
-# Define cleanup function
-function cleanup() {
-    echo "Cleaning up..."
-    stop_report_loop
-    stop_data_server
-
-    if [ -n "$SSHD0_PID" ]; then
-        kill $SSHD0_PID 2>/dev/null
-        wait $SSHD0_PID 2>/dev/null
+function stop_sshd0() {
+    [[ "$SSHD0_PID" =~ ^[0-9]+$ ]] || { SSHD0_PID=""; return 0; }
+    if kill -0 "$SSHD0_PID" 2>/dev/null; then
+        kill -TERM "$SSHD0_PID" 2>/dev/null || true
+        local i
+        for i in $(seq 1 20); do
+            kill -0 "$SSHD0_PID" 2>/dev/null || break
+            sleep 0.1
+        done
+        if kill -0 "$SSHD0_PID" 2>/dev/null; then
+            echo "sshd0 pid ${SSHD0_PID} did not exit, sending SIGKILL"
+            kill -KILL "$SSHD0_PID" 2>/dev/null || true
+        fi
     fi
+    SSHD0_PID=""
+}
 
-    if [ "$ENABLE_TEMP_CLEAN" = "yes" ]; then
+function cleanup_temp_files() {
+    [ "$ENABLE_TEMP_CLEAN" = "yes" ] || return 0
+    timeout --kill-after=2s 6s bash -c '
         rm -f /tmp/scalebox-stdout-* /tmp/scalebox-stderr-*
         rm -rf /tmp/scalebox/mydata /dev/shm/scalebox/*
         /app/share/bin/delete_tmp.sh
-    fi
+    ' >/dev/null 2>&1 || echo "cleanup: temp clean timed out or failed"
 }
 
-# Set trap to catch SIGTERM, SIGINT, and EXIT
-trap cleanup SIGTERM SIGINT EXIT
+function cleanup_services() {
+    if [ "$CLEANUP_DONE" -eq 1 ]; then
+        return 0
+    fi
+    CLEANUP_DONE=1
+    trap '' TERM INT
+    echo "Cleaning up..."
+    stop_report_loop
+    stop_data_server
+    stop_sshd0
+    cleanup_temp_files
+}
+
+# Define cleanup function
+function cleanup() {
+    cleanup_services
+}
+
+function terminate_goagent() {
+    [[ "$GOAGENT_PID" =~ ^[0-9]+$ ]] || { GOAGENT_PID=""; return 0; }
+    local pid="$GOAGENT_PID" i
+    if kill -0 "$pid" 2>/dev/null; then
+        kill -TERM "$pid" 2>/dev/null || true
+        for i in $(seq 1 80); do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            echo "goagent did not exit in grace period, sending SIGKILL"
+            kill -KILL "$pid" 2>/dev/null || true
+        fi
+    fi
+    wait "$pid" 2>/dev/null || true
+    GOAGENT_PID=""
+}
+
+function on_signal() {
+    trap '' TERM INT
+    echo "Received termination signal, shutting down..."
+    stop_report_loop
+    terminate_goagent
+    cleanup_services
+    exit 143
+}
+
+# Set trap: SIGTERM/SIGINT 立即清理并退出；正常退出走 EXIT cleanup
+trap on_signal TERM INT
+trap cleanup EXIT
 
 if [[ "$ENABLE_SSHD0" == "yes" ]]; then
-    SSHD0_PID=$(ssh localhost ~/bin/start-sshd.sh)
+    SSHD0_PID=$(ssh -o BatchMode=yes -o ConnectTimeout=5 localhost ~/bin/start-sshd.sh)
     ssh0_rc=$?
     if [ "$ssh0_rc" -eq 10 ]; then
         echo "sshd0 already running, pid=$SSHD0_PID (not owned by this entrypoint)"
         SSHD0_PID=""
     elif [ "$ssh0_rc" -ne 0 ]; then
         echo "sshd0 start failed (rc=$ssh0_rc)"
+        SSHD0_PID=""
+    elif [[ ! "$SSHD0_PID" =~ ^[0-9]+$ ]]; then
+        echo "sshd0 start returned unexpected pid: $SSHD0_PID"
         SSHD0_PID=""
     else
         echo "SSHD0_PID=$SSHD0_PID"
@@ -183,15 +257,23 @@ fi
 start_data_server
 
 if [[ "$ENABLE_HOST_STATUS_REPORT" == "yes" ]] && { command -v scalebox >/dev/null 2>&1 || [ -x /usr/local/sbin/scalebox ]; }; then
-    report_host_status_loop &
+    export HOST_STATUS_INTERVAL HOST_STATUS_RETRY_SECONDS
+    if command -v setsid >/dev/null 2>&1; then
+        setsid bash -c "$(declare -f report_host_status_loop); report_host_status_loop" &
+    else
+        report_host_status_loop &
+    fi
     REPORT_LOOP_PID=$!
     echo "host-status reporter started: pid=${REPORT_LOOP_PID} interval=${HOST_STATUS_INTERVAL}s"
 else
     echo "host-status reporter disabled"
 fi
 
-# Execute goagent with passed arguments
-goagent "$@"
+# 后台运行 goagent：bash 的 wait 可被带 trap 的信号立即打断，避免 trap 延迟到
+# goagent 退出后才执行（超时场景下 Slurm 会在 KillWait 后直接 SIGKILL）。
+goagent "$@" &
+GOAGENT_PID=$!
+wait "$GOAGENT_PID"
 code=$?
 echo "goagent finished with exit code $code"
 

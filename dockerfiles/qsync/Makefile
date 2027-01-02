@@ -1,5 +1,5 @@
 IMAGE_NAME:=scalebox.net/platform/qsync:latest
-QSYNC_IMAGE ?= qsync:dev
+QSYNC_IMAGE ?= kaichao/qsync:latest
 APT_MIRROR ?= mirrors.tuna.tsinghua.edu.cn
 
 build:

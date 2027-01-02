@@ -32,7 +32,7 @@ vtask 管道的标准 wait-queue 模块：slot 级准入闸门（check.sh，ACTI
 计算节点上的模块，执行计算节点相关管理。
 
 ## qsync
-基于 qsync 的高吞吐、可断点续传文件传输模块（LOCAL -> SSH）。
+基于 qsync 的高吞吐、可断点续传文件传输模块（支持 LOCAL -> SSH 推送与 SSH -> LOCAL 拉取）。
 
 ## singularity
 容器化的 Singularity 3.8.7 工具镜像（`singularity:3.8.7`）：可在未安装 Singularity 的环境里通过 Docker 使用 `singularity` CLI，并用 `docker2sif` 将 Docker 镜像或 `docker save` 归档转换为 `.sif` 文件。详见 [singularity/README.md](singularity/README.md)。

@@ -11,7 +11,7 @@
 ## 一、组成
 
 - `main-router`（镜像 `scalebox.net/platform/forge-router:latest`）：本应用的主路由，处理 `allocate` / `renew` / `release` / `slot-on` / `slot-off` 任务；
-- `node-agent`（镜像 `scalebox.net/platform/node-agent:latest`，源码在 [dockerfiles/node-agent](../../dockerfiles/node-agent/)）：部署到每个动态计算节点，负责注册 host/slot、接收节点级任务，并在节点上拉起节点级服务：`sshd0`（宿主机 scalebox 专用 sshd，端口 50022）与 `data-server`（qsync 常驻 server，控制 socket `/tmp/scalebox/qsync.sock`）。镜像内置 qsync 静态二进制（默认 `v0.9.0`），节点启动后 data-server 随 node-agent 常驻运行。
+- `node-agent`（镜像 `scalebox.net/platform/node-agent:latest`，源码在 [dockerfiles/node-agent](../../dockerfiles/node-agent/)）：部署到每个动态计算节点，负责注册 host/slot、接收节点级任务，并在节点上拉起节点级服务：`sshd0`（宿主机 scalebox 专用 sshd，端口 50022）与 `data-server`（qsync 常驻 server，控制 socket `/tmp/scalebox/qsync.sock`）。镜像内置 qsync 静态二进制（默认 `v0.9.0`）；当前 `app.yaml` 显式设置 `ENABLE_DATA_SERVER=yes`，data-server 随 node-agent 常驻运行（不使用 qsync server 时可设为 `no`）。
 
 `app.yaml` 中声明 `is_cluster_admin: yes` 与 `main_router: main-router`；创建应用时控制面会把目标集群置为 `OFF` 并记录 `t_cluster.admin_app`。之后 go-scalebox 的 `scalebox cluster allocate`、`scalebox cluster renew`、`scalebox host renew`、`scalebox cluster release` 会通过 `APP_ID` 将任务投递到本应用的 `main-router`。`cluster release` 由 go-scalebox 先把目标动态 host 置为 `OFF`（group/all 同时把 allocation 标记为 `released` 并记录 `release_task_id`）：group/all 再提交 `action=release` 任务由 `main-router` 取消对应的 Slurm 作业（组作业名及组内主机名对应的续期替换作业）；host 级不发任务、不 `scancel`，由 host OFF 让 node-agent 心跳后自行退出。任务提交失败不阻断 host 置 OFF。
 
@@ -131,7 +131,7 @@ node-agent 的节点级服务由镜像默认配置启用（一般无需修改 `a
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `ENABLE_SSHD0` | `yes` | 通过宿主机 `~/bin/start-sshd.sh` 拉起 `sshd0`（50022） |
-| `ENABLE_DATA_SERVER` | `yes` | 启动 `data-server`（`qsync server --control-socket /tmp/scalebox/qsync.sock`） |
+| `ENABLE_DATA_SERVER` | `yes`（当前 `app.yaml` 显式启用） | 启动 `data-server`（`qsync server --control-socket /tmp/scalebox/qsync.sock`） |
 | `DATA_SERVER_SOCKET` | `/tmp/scalebox/qsync.sock` | 控制 socket；必须位于容器与宿主机共享目录（Singularity 默认共享 `/tmp`）且同 UID 可访问 |
 | `DATA_SERVER_TRANSPORT` / `DATA_SERVER_PORT_RANGE` | `tcp` / 空 | 透传 `qsync server --transport` / `--port-range` |
 | `ENABLE_HOST_STATUS_REPORT` | `yes` | 后台循环上报主机服务快照（ControlService.ReportHostStatus） |
@@ -189,7 +189,7 @@ docker run --rm --entrypoint bash scalebox.net/platform/forge-router:latest \
    - 每个节点产生一条 `slot-on` 任务且 `status_code=0`；
    - `t_host.parameters` 包含 `slurm_hostname`（各节点不同）、`slurm_job_id`、`slurm_job_name`、`slurm_end_time`、`max_sleep_count`、`num_of_dcu`、`partition`、`account`、`time_limit`，以及 `extra_headers` 展开的 `/tmp`、`/dev/shm`、`/var/crash`、`/var/log`；
    - `t_slot.host` 为正式 hostname（`t02-00.p419` 形式），`t_host.node_slot` 与 slot id 对应；
-   - 节点级服务已运行：在计算节点宿主机上可见 `/tmp/scalebox/qsync.sock`（权限 0600）与 `/tmp/scalebox/qsync`，`/tmp/scalebox/qsync --version` 输出 `qsync 0.9.0`；`/tmp/scalebox/stdout-node-agent` 中有 `data-server started: pid=... socket=/tmp/scalebox/qsync.sock` 与 `sshd0 started!`；
+   - 节点级服务已运行：在计算节点宿主机上可见 `/tmp/scalebox/qsync.sock`（权限 0600）与 `/tmp/scalebox/qsync`，`/tmp/scalebox/qsync --version` 输出 `qsync 0.9.0`；`/tmp/scalebox/stdout-node-agent` 中有 `data-server started: pid=... socket=/tmp/scalebox/qsync.sock` 与 `sshd0 started!`；`ENABLE_DATA_SERVER=no` 时无 data-server 与 qsync.sock；
    - 状态上报已落库：等待首轮上报（host 尚未注册时按 30s 退避重试）后，
      `SELECT hostname, parameters->'services' AS services, parameters->>'services_updated_at' AS updated_at FROM t_host WHERE group_id='t02';`
      返回包含 `sshd0`、`data-server` 的 JSON 数组与时间戳，且原有 `slurm_hostname`/`partition` 等键未丢失；

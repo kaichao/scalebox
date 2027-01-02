@@ -46,5 +46,7 @@ modules:
       - MAX_SLEEP_COUNT=2880
       - ENABLE_TEMP_CLEAN=yes
       - ENABLE_SSHD0=yes
+      # 启用常驻 qsync server（ENABLE_DATA_SERVER=yes）
+      - ENABLE_DATA_SERVER=yes
       # setup.sh 中的 scalebox task add 直接投递到 controld（SINK_MODULE 自动为 main-router）
       - DIRECT_WRITE_IN_AGENT=true

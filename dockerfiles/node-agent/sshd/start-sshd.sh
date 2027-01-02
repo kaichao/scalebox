@@ -19,7 +19,7 @@ fi
     /usr/sbin/sshd -f "$CONFIG" -T
 } >&2
 
-/usr/sbin/sshd -f "$CONFIG" -D > /dev/null 2>&1 &
+/usr/sbin/sshd -f "$CONFIG" -D </dev/null > /dev/null 2>&1 &
 SSHD_PID=$!
 
 echo "$SSHD_PID"

@@ -102,6 +102,6 @@ if [ -n "$metrics_file" ]; then
     args+=(--metrics-file "$metrics_file")
 fi
 
-"$scalebox_bin" "${args[@]}"
+timeout --foreground --kill-after=2s 15s "$scalebox_bin" "${args[@]}"
 rc=$?
 exit $rc
