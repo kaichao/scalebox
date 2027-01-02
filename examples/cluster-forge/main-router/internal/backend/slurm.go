@@ -89,31 +89,7 @@ func (b *slurmBackend) Submit(ctx context.Context, req SubmitRequest) (SubmitRes
 		return SubmitResult{}, errors.E(2, "node launch command is empty")
 	}
 
-	args := []string{
-		"--job-name=" + req.JobName,
-		"--nodes=" + strconv.Itoa(req.NumNodes),
-		"--ntasks-per-node=1",
-	}
-	if req.Partition != "" {
-		args = append(args, "--partition="+req.Partition)
-	}
-	if req.TimeLimit != "" {
-		args = append(args, "--time="+req.TimeLimit)
-	}
-	if req.Account != "" {
-		args = append(args, "--account="+req.Account)
-	}
-
-	remoteParts := make([]string, 0, len(args)+2)
-	remoteParts = append(remoteParts, shellQuote(b.binPath("sbatch")))
-	for _, a := range args {
-		remoteParts = append(remoteParts, shellQuote(a))
-	}
-	if b.sbatchOptions != "" {
-		// trusted option string from the operator environment
-		remoteParts = append(remoteParts, b.sbatchOptions)
-	}
-	remoteCmd := strings.Join(remoteParts, " ")
+	remoteCmd := b.buildSubmitRemoteCommand(req)
 
 	script := "#!/bin/bash\n" +
 		"srun --exclusive --no-kill --kill-on-bad-exit=0 -v " + req.Command + "\n"
@@ -142,6 +118,42 @@ func (b *slurmBackend) Submit(ctx context.Context, req SubmitRequest) (SubmitRes
 		JobName:  req.JobName,
 		NumNodes: req.NumNodes,
 	}, nil
+}
+
+// buildSubmitRemoteCommand builds the remote login-node command for sbatch.
+// Slurm job logs go to the submitting user's $HOME/scalebox/logs/slurm-%j.out;
+// $HOME is expanded by the remote shell so it follows SLURM_USER instead of
+// being hard-coded to one cluster home directory.
+func (b *slurmBackend) buildSubmitRemoteCommand(req SubmitRequest) string {
+	args := []string{
+		"--job-name=" + req.JobName,
+		"--nodes=" + strconv.Itoa(req.NumNodes),
+		"--ntasks-per-node=1",
+	}
+	if req.Partition != "" {
+		args = append(args, "--partition="+req.Partition)
+	}
+	if req.TimeLimit != "" {
+		args = append(args, "--time="+req.TimeLimit)
+	}
+	if req.Account != "" {
+		args = append(args, "--account="+req.Account)
+	}
+
+	remoteParts := make([]string, 0, len(args)+5)
+	remoteParts = append(remoteParts, shellQuote(b.binPath("sbatch")))
+	for _, a := range args {
+		remoteParts = append(remoteParts, shellQuote(a))
+	}
+	if b.sbatchOptions != "" {
+		// trusted option string from the operator environment
+		remoteParts = append(remoteParts, b.sbatchOptions)
+	}
+	remoteParts = append(remoteParts,
+		`--output="$log_dir/slurm-%j.out"`,
+		`--error="$log_dir/slurm-%j.out"`,
+	)
+	return `log_dir="$HOME/scalebox/logs"; mkdir -p "$log_dir" && ` + strings.Join(remoteParts, " ")
 }
 
 // Cancel cancels a Slurm job by job id (preferred) or by job name.

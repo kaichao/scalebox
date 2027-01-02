@@ -1,7 +1,7 @@
 # node-agent 宿主机侧服务与多容器引擎适配讨论记录
 
 - 日期：2027-01-02
-- 状态：讨论记录，**未实施**；实施详细方案见 `HOST_SIDE_SERVICES_PLAN.md`
+- 状态：讨论记录；第一阶段宿主机侧插件服务已实现并部署验证（方案与记录见 `HOST_SIDE_SERVICES_PLAN.md`）
 - 相关：`DRAIN_FIX.md`（本次超时 DRAIN 修复与实测）、`entrypoint.sh`、`code/*.sh`、`go-scalebox/cmd/controld/grpc/app_env_vol.go`
 
 ## 一、当前实现与已实测事实

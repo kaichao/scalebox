@@ -24,7 +24,6 @@ if [ -z "$host" ]; then
 fi
 
 now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-socket="${DATA_SERVER_SOCKET:-/tmp/scalebox/qsync.sock}"
 sshd_port="${SSHD0_PORT:-50022}"
 
 mkdir -p /tmp/scalebox
@@ -47,26 +46,36 @@ if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/${sshd_port}" 2>/dev/null; then
 fi
 sshd_version=$(ssh -o BatchMode=yes -o ConnectTimeout=3 localhost 'ssh -V 2>&1 | head -1' 2>/dev/null | head -1 | tr -d '\r')
 
-# data-server: running when a `qsync server --control-socket <socket>` process exists.
-data_state="stopped"
-for f in /proc/[0-9]*/cmdline; do
-    [ -r "$f" ] || continue
-    cmd=$(tr '\0' ' ' < "$f" 2>/dev/null) || continue
-    case "$cmd" in
-        *"qsync server --control-socket ${socket} "*)
-            data_state="running"
-            break
-            ;;
-    esac
-done
-data_version=$(qsync --version 2>/dev/null | head -1)
-if [ -z "$data_version" ] && [ -x /usr/local/bin/qsync ]; then
-    data_version=$(/usr/local/bin/qsync --version 2>/dev/null | head -1)
+# Host-side plugins: query the service manager over sshd0.
+# Each line is "<report_name>|<state>|<version>"; on failure report data-server stopped.
+host_svc_output=""
+if ! host_svc_output=$(timeout --kill-after=1s 5s /app/share/bin/host-service-ctl.sh status 2>/dev/null); then
+    echo "report-host-status: host service status query failed" >&2
+    host_svc_output=""
 fi
 
-services_json=$(printf '[{"name":"sshd0","state":"%s","version":"%s","updated_at":"%s"},{"name":"data-server","state":"%s","version":"%s","updated_at":"%s"}]' \
-    "$sshd_state" "$(json_escape "$sshd_version")" "$now" \
-    "$data_state" "$(json_escape "$data_version")" "$now")
+services_entries=$(printf '{"name":"sshd0","state":"%s","version":"%s","updated_at":"%s"}' \
+    "$sshd_state" "$(json_escape "$sshd_version")" "$now")
+seen_data_server=0
+while IFS='|' read -r svc_name svc_state svc_version || [ -n "$svc_name" ]; do
+    svc_name=$(printf '%s' "$svc_name" | tr -d '\r\n')
+    svc_state=$(printf '%s' "$svc_state" | tr -d '\r\n')
+    svc_version=$(printf '%s' "$svc_version" | tr -d '\r\n')
+    [ -n "$svc_name" ] || continue
+    [ "$svc_name" = "sshd0" ] && continue
+    if [ "$svc_state" != "running" ]; then
+        svc_state="stopped"
+    fi
+    if [ "$svc_name" = "data-server" ]; then
+        seen_data_server=1
+    fi
+    services_entries+=$(printf ',{"name":"%s","state":"%s","version":"%s","updated_at":"%s"}' \
+        "$(json_escape "$svc_name")" "$svc_state" "$(json_escape "$svc_version")" "$now")
+done <<< "$host_svc_output"
+if [ "$seen_data_server" -eq 0 ]; then
+    services_entries+=$(printf ',{"name":"data-server","state":"stopped","version":"","updated_at":"%s"}' "$now")
+fi
+services_json="[${services_entries}]"
 
 tmp_file=$(mktemp /tmp/scalebox/services.XXXXXX) || exit 1
 printf '%s\n' "$services_json" > "$tmp_file" || exit 1

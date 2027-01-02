@@ -1,18 +1,19 @@
 # node-agent
 
-计算节点上的常驻模块：注册节点信息、部署节点级服务（SSHD0、data-server）、执行节点级任务消息，直到节点不再使用才退出。
+计算节点上的常驻模块：注册节点信息、拉起节点的 sshd0 与宿主机侧节点服务、执行节点级任务消息，直到节点不再使用才退出。
 
 ## 目录与镜像内容
 
 | 路径 | 说明 |
 | --- | --- |
 | `main.go`、`init.go` | `node-agent` 二进制源码，构建到镜像 `/usr/local/bin/node-agent` |
-| `entrypoint.sh` | 容器入口：拉起 SSHD0 与 data-server 后执行 `goagent "$@"`，装到 `/usr/local/sbin/` |
-| `code/` | side-car 脚本，装到 `/app/share/bin/`：`setup.sh`、`run.sh`、`teardown.sh`、`delete_tmp.sh`、`get-partition-mb.sh` |
+| `entrypoint.sh` | 容器入口：拉起 SSHD0、通过宿主机 service-manager 启动 data-server、启动状态上报后执行 `goagent "$@"`，装到 `/usr/local/sbin/` |
+| `code/` | side-car 脚本，装到 `/app/share/bin/`：`setup.sh`、`run.sh`、`teardown.sh`、`delete_tmp.sh`、`get-partition-mb.sh`、`collect-metrics.sh`、`report-host-status.sh`、`ssh0.sh`、`host-service-ctl.sh` |
+| `host-services/` | 宿主机侧服务管理脚本（`service-manager.sh`）与插件配置（`plugins/qsync/plugin.conf`），**不打进镜像**，部署到宿主机共享目录 `$HOME/scalebox/node-services` |
 | `sshd/` | 宿主机侧 SSHD0 部署文件（`start-sshd.sh`、`sshd_config`、host key），**不打进镜像** |
 | `test/` | 集成测试用 `app.yaml`、`scalebox.env`、`Makefile` |
 
-镜像基于 `debian:13-slim`，包含 `agent` 镜像的 `/usr/local`（`goagent`、`scalebox` CLI 等）、`rsync`、`zstd`、`openssh-client`，以及从 qsync release 下载的静态二进制 `/usr/local/bin/qsync`（默认 `QSYNC_VERSION=v0.9.0`，构建时校验 `SHA256SUMS`）。不包含 sshd server 与 rsyncd。
+镜像基于 `debian:13-slim`，包含 `agent` 镜像的 `/usr/local`（`goagent`、`scalebox` CLI 等）、`rsync`、`zstd`、`openssh-client`。节点服务（qsync 常驻 server 等）及其二进制不再打入镜像，统一放在宿主机共享目录由 `service-manager.sh` 按需启动。不包含 sshd server 与 rsyncd。
 
 ## 节点级服务
 
@@ -20,44 +21,57 @@
 
 | 服务名 | 位置 | 启动方式 | 单实例 | 版本标识 |
 | --- | --- | --- | --- | --- |
-| `sshd0` | 宿主机用户环境 | entrypoint 在 `ENABLE_SSHD0=yes` 时执行 `ssh localhost ~/bin/start-sshd.sh` | `start-sshd.sh` 先检查 `${pidfile}` 与进程，已运行则复用并只输出 PID | 宿主机 `ssh -V`（与 sshd 同包） |
-| `data-server` | node-agent 容器 | entrypoint 在 `ENABLE_DATA_SERVER=yes` 时启动 `qsync server --control-socket ... --transport ...` | 控制 socket 上已有存活 server 时复用，不重复拉起 | `qsync --version`（镜像构建时写入） |
+| `sshd0` | 宿主机用户环境 | entrypoint 在 `ENABLE_SSHD0=yes` 时执行 `ssh localhost 'exec "$HOME/bin/start-sshd.sh"'` | `start-sshd.sh` 检查 PID 文件与进程，已运行则返回 10 并复用 | 宿主机 `ssh -V`（与 sshd 同包） |
+| `data-server` | 宿主机用户空间（插件 `qsync`） | entrypoint 在 `ENABLE_DATA_SERVER=yes` 时通过 `host-service-ctl.sh up data-server` 调用宿主机 `service-manager.sh` | manager 按插件 PID 文件/进程校验与 ready 条件复用 | `qsync --version`（`plugin.conf` 的 `PLUGIN_VERSION_ARGS`） |
 
 node-agent 自身版本由构建参数 `NODE_AGENT_VERSION` 注入，写入 `/etc/node-agent.version` 并导出同名环境变量；`make build` 默认取 `git describe --tags --always --dirty`。
 
-> 目前未启用 rsyncd；若后续增加 rsync server，沿用同一清单模式（服务名、启动/单实例检查、版本探测方式）补充到 `entrypoint.sh` 与本节即可。
+> 目前未启用 rsyncd；若后续增加宿主机服务，新增 `host-services/plugins/<name>/plugin.conf` 与插件二进制即可，状态上报自动包含 manager `status` 输出的服务行。设计见 `HOST_SIDE_SERVICES_PLAN.md`。
 
 ## SSHD0
 
-Entrypoint 在 `ENABLE_SSHD0=yes` 时执行：
+Entrypoint 在 `ENABLE_SSHD0=yes` 时通过宿主机普通 ssh 启动：
 
 ```sh
-ssh localhost ~/bin/start-sshd.sh
+ssh -o BatchMode=yes -o ConnectTimeout=5 localhost 'exec "$HOME/bin/start-sshd.sh"'
 ```
 
-sshd 运行在容器外（宿主机用户环境），使用宿主机的 `~/bin/start-sshd.sh`、`~/.ssh/sshd/sshd_config`（端口 50022）与 host key；容器内只提供 ssh 客户端。`sshd/` 目录即这套宿主文件的参考副本，路径按集群用户 `cstu0036` 硬编码，部署时放到宿主的 `~/bin/` 与 `~/.ssh/sshd/`。`start-sshd.sh` 以 PidFile（`~/.ssh/sshd.pid`）或进程检查复用已运行的实例：新拉起返回 0 并输出 PID（entrypoint 退出时清理），已运行返回 10 并只输出 PID（entrypoint 不拥有、退出时不停止）；诊断输出写到 stderr。宿主机已部署旧版时需要重新复制该脚本。
+sshd 运行在容器外（宿主机用户环境），使用宿主机的 `~/bin/start-sshd.sh`、`~/.ssh/sshd/sshd_config`（端口 50022）与 host key；容器内只提供 ssh 客户端。`sshd/` 目录即这套宿主文件的参考副本，配置文件中的 `HostKey`/`PidFile` 路径需按部署用户渲染（仓库示例为 `cstu0036`，部署时放到宿主的 `~/bin/` 与 `~/.ssh/sshd/`，并同步更新 `start-sshd.sh`）。
 
-容器内不再启动第二个 sshd，也没有 rsyncd。
+`start-sshd.sh` 支持 `start`（默认）、`stop`、`status`：
 
-## data-server（qsync 常驻 server）
+- `start` 从 `$HOME` 解析配置（可用 `SSHD0_CONFIG`/`SSHD0_PIDFILE`/`SSHD0_BIN`/`SSHD0_PORT` 覆盖），PID 文件取配置中的 `PidFile`（缺省 `$HOME/.ssh/sshd.pid`）；新拉起返回 0 并输出 PID（entrypoint 退出时通过 `start-sshd.sh stop` 停止），已运行返回 10 并输出 PID（entrypoint 不拥有、退出时不停止）；等待端口监听最多 5 秒，失败清理并返回非 0；
+- `stop` 按 PID 文件与 `/proc/<pid>/cmdline` 校验目标后 TERM→KILL，幂等返回 0；
+- `status` 输出 `running <pid>`（返回 0）或 `stopped`（返回 3）。
 
-Entrypoint 在 `ENABLE_DATA_SERVER=yes` 时于后台启动 qsync 常驻 server：
+entrypoint cleanup 仅在本次启动拥有 sshd0 时执行 `ssh ... 'exec "$HOME/bin/start-sshd.sh" stop'`，不再直接 kill 宿主机 PID；stop 失败且处于 Singularity 环境时可按记录的 PID 直接兜底 kill，其他环境只记录告警。容器内不再启动第二个 sshd，也没有 rsyncd。
 
-```sh
-qsync server --control-socket /tmp/scalebox/qsync.sock --transport tcp [--port-range A-B]
+## data-server（宿主机侧 qsync 插件）
+
+节点级常驻服务统一运行在宿主机用户空间，由共享目录下的 `service-manager.sh` 管理：
+
+```text
+<HOST_SERVICE_ROOT>/                      # 默认宿主机 $HOME/scalebox/node-services
+  service-manager.sh                      # up/down/start/stop/status，无长驻 daemon
+  plugins/qsync/plugin.conf               # 插件声明（参数/日志/PID/socket/ready/stop/version）
+  plugins/qsync/qsync                     # 静态 qsync 二进制（宿主机可执行）
 ```
 
-- 控制 socket 默认 `/tmp/scalebox/qsync.sock`（权限 0600），日志 `/tmp/scalebox/data-server.log`；退出时 entrypoint 调用 `qsync server --stop` 停止自己启动的实例。
-- 镜像内的 `qsync` 会同步到 `/tmp/scalebox/qsync`，宿主机 SSHD0 登录后可执行 `qsync server --attach`，发送端在 qsync 模块中设置 `server_socket=/tmp/scalebox/qsync.sock`、`remote_bin=/tmp/scalebox/qsync` 即可复用该常驻 server。
-- 使用前提：`/tmp/scalebox` 在容器与宿主机间共享（Singularity 默认绑定宿主机 `/tmp`；Docker 需 `-v /tmp:/tmp`），且宿主机 SSHD0 登录用户与 node-agent 容器用户具有相同 UID（socket 为 0600 且不跨用户开放）。
-- 单实例：启动时若控制 socket 上已有存活 server（日志出现 `already running`），复用已有实例且退出时不停止它；残留的失效 socket 由 qsync 自动清理重建。
+运行时文件在宿主机本地 `/tmp/scalebox`：`qsync.sock`（0600）、`data-server.log`、`run/qsync.pid`、兼容软链 `/tmp/scalebox/qsync -> <PLUGIN_BIN>`；manager 锁为节点本地 `/tmp/scalebox/run/service-manager.lock`。
+
+- Entrypoint 在 `ENABLE_DATA_SERVER=yes` 时先记录 `ATTEMPTED_HOST_SERVICES`，再通过 `host-service-ctl.sh up data-server`（经 `ssh -p 50022` 连接 sshd0）启动插件；失败只记日志不阻断 goagent。
+- manager `start` 校验二进制与 PID/进程，清理 stale PID/socket，以 `setsid` 后台启动并立即写 PID 文件；按日志新增行 offset 匹配 `persistent qsync server ready` 判定就绪（默认 10s），启动被中断或超时则清理子进程、PID 与 socket。`stop` 先执行 `qsync server --stop --control-socket ...`，等待退出，未退出再按进程组 TERM→KILL，清理 PID/socket。
+- 退出时 entrypoint 对 `ATTEMPTED_HOST_SERVICES` 调用 `host-service-ctl.sh down data-server`（在停 sshd0 之前，有界超时），因此 up 超时/SSH 断开后远端已拉起的插件也会被兜底停止。
+- Slurm 超时/取消时，extern step 中的 sshd0/qsync 可能先于 step0 清理被 Slurm 回收，导致经 SSH 的 down/stop 失败；Singularity 下容器共享宿主机 `/tmp`、`$HOME` 与 PID namespace，entrypoint 会以 `HOST_SERVICE_LOCAL=1` 本地执行宿主机 `service-manager.sh down` 并调用本地 `$HOME/bin/start-sshd.sh stop` 兜底清理 socket/PID/sshd PID 文件。Docker 隔离环境不能使用本地模式（残留运行文件由下次 manager `start` 的 stale PID/socket 清理自愈，第二阶段再完善）。
+- 兼容既有 qsync 配置：manager 启动插件时建立 `/tmp/scalebox/qsync` 软链，`server_socket=/tmp/scalebox/qsync.sock`、`remote_bin=/tmp/scalebox/qsync` 可直接复用；socket 位于宿主机 `/tmp/scalebox`，不再要求容器共享 `/tmp` 或与容器同 PID namespace。
+- 部署：将 `host-services/service-manager.sh` 安装到共享根目录，`host-services/plugins/qsync/plugin.conf` 安装到 `plugins/qsync/`，静态 qsync 二进制安装为 `plugins/qsync/qsync`（0755）；更换 qsync 版本只需替换该二进制并重启插件。
 
 ## 主机状态上报（ReportHostStatus）与指标采集
 
 entrypoint 在服务拉起后启动后台循环（`ENABLE_HOST_STATUS_REPORT=yes`，默认间隔 `HOST_STATUS_INTERVAL=300` 秒），调用 `code/report-host-status.sh`：
 
 1. 取节点物理主机名（`ssh localhost hostname`，失败回退 `hostname`）；
-2. 探测服务快照：`sshd0`（监听 `SSHD0_PORT`，默认 50022 → `running/stopped`；版本取宿主机 `ssh -V`）、`data-server`（`/proc/*/cmdline` 中匹配 `qsync server --control-socket <socket>`；版本取 `qsync --version`）；
+2. 探测服务快照：`sshd0`（监听 `SSHD0_PORT`，默认 50022 → `running/stopped`；版本取宿主机 `ssh -V`）、宿主机插件服务（通过 `host-service-ctl.sh status` 获取 manager 输出的 `<report_name>|<state>|<version>` 行，包含 `data-server`；调用失败时 `data-server` 记为 `stopped` 并继续上报）；
 3. `ENABLE_HOST_METRICS=yes`（默认）时调用 `code/collect-metrics.sh` 采集白名单指标写入临时文件；已传入 `[metrics_file]` 参数时直接使用该文件（按需采集复用）；
 4. 通过 `scalebox host report-status --cluster $CLUSTER --hostname <host> --services-file <临时文件> [--metrics-file <临时文件>] --collected-at <UTC>` 调用 `ControlService.ReportHostStatus`；失败按 `HOST_STATUS_RETRY_SECONDS`（默认 30 秒）指数退避重试，上限为 `HOST_STATUS_INTERVAL`；
 5. controld 以 `cluster + hostname` 解析 `t_host`（依次匹配正式 hostname、短 hostname、`parameters.slurm_hostname`、`ip_addr`，仅 `ON/DRAINING/PENDING`），并用嵌套 `jsonb_set` 仅合并写入 `parameters.services`、`parameters.services_updated_at` 与 `parameters.metrics`、`parameters.metrics_updated_at`，保留其他参数键。
@@ -94,6 +108,8 @@ entrypoint 在服务拉起后启动后台循环（`ENABLE_HOST_STATUS_REPORT=yes
 - `run.sh`：把参数转给 `node-agent "$1" "$2"`
 - `teardown.sh`：通过 `scalebox task add` 发送 `slot-off` 消息
 - `report-host-status.sh [metrics_file]`：采集节点级服务快照（及指标）并通过 `scalebox host report-status` 上报（见「主机状态上报」）
+- `ssh0.sh`：`ssh -p ${SSHD0_PORT:-50022}` 连接 `${SSHD0_HOST:-127.0.0.1}` 的包装（BatchMode/ConnectTimeout/accept-new）
+- `host-service-ctl.sh up|down|start|stop|status [args...]`：经 `ssh0.sh` 调用宿主机 `$HOME/scalebox/node-services/service-manager.sh`（可用 `HOST_SERVICE_ROOT` 指定绝对路径）
 - `collect-metrics.sh`：输出白名单指标 JSON（CPU/内存/指定挂载点可用空间），供定时上报与 `collect-metrics` action 复用
 
 > `setup.sh` 运行在 node-agent 任务执行之前，若 `scalebox task add` 走本地 sink 队列（写入 `/work/sink-tasks.txt`），要等节点执行首个任务后才会被转发，期间 `slot-on` 不会到达 main-router。因此 `app.yaml` 中必须为 node-agent 设置 `DIRECT_WRITE_IN_AGENT=true`（控制面自动注入 `SINK_MODULE=main-router`），让任务直接写入 controld。
@@ -105,15 +121,12 @@ entrypoint 在服务拉起后启动后台循环（`ENABLE_HOST_STATUS_REPORT=yes
 | `MAX_SLEEP_COUNT` | `100` | `setup.sh` 写入 `agent.env` 的初始 `NUM_SLEEP_COUNT` |
 | `LOG_LEVEL` | 空 | 透传给 `goagent`（TRACE/DEBUG/INFO/WARN/ERROR） |
 | `ENABLE_TEMP_CLEAN` | `no` | 退出/启动时清理 `/tmp/scalebox*`、`/dev/shm/scalebox/*` 等临时文件 |
-| `ENABLE_SSHD0` | `yes` | 是否通过 `ssh localhost ~/bin/start-sshd.sh` 启动宿主机 sshd |
-| `SSHD0_PORT` | `50022` | 保留；实际端口由宿主机 `sshd_config` 决定 |
+| `ENABLE_SSHD0` | `yes` | 是否通过 `ssh localhost 'exec "$HOME/bin/start-sshd.sh"'` 启动宿主机 sshd |
+| `SSHD0_HOST` | `127.0.0.1` | `ssh0.sh` 连接 sshd0 的地址（host network/Singularity 下默认 loopback）；宿主机 sshd0 探测仍使用 127.0.0.1 |
+| `SSHD0_PORT` | `50022` | sshd0 端口；同时用于状态上报探测 |
 | `NODE_AGENT_VERSION` | 构建注入（默认 `dev`） | node-agent 版本标识，写入 `/etc/node-agent.version`；`make build` 默认取 `git describe --tags --always --dirty` |
-| `ENABLE_DATA_SERVER` | `yes` | 是否启动 data-server（qsync 常驻 server） |
-| `DATA_SERVER_SOCKET` | `/tmp/scalebox/qsync.sock` | data-server 控制 socket（需宿主机可见、同 UID 可访问） |
-| `DATA_SERVER_TRANSPORT` | `tcp` | 透传给 `qsync server --transport`：`tcp` / `quic` / `both` |
-| `DATA_SERVER_PORT_RANGE` | 空 | 透传 `--port-range A-B`；为空使用临时端口 |
-| `DATA_SERVER_LOG` | `/tmp/scalebox/data-server.log` | data-server 运行日志 |
-| `DATA_SERVER_BIN` | `/tmp/scalebox/qsync` | 镜像内 qsync 复制到共享路径的位置，供宿主机 SSHD0 执行 `--attach` |
+| `ENABLE_DATA_SERVER` | `yes` | 是否通过宿主机 `service-manager.sh` 启动 data-server 插件 |
+| `HOST_SERVICE_ROOT` | 空 | 宿主机共享服务根目录；为空时由远端 `$HOME/scalebox/node-services` 解析，显式设置时须为宿主机绝对路径 |
 | `ENABLE_HOST_STATUS_REPORT` | `yes` | 是否启动后台主机状态上报循环 |
 | `HOST_STATUS_INTERVAL` | `300` | 上报成功后的间隔（秒） |
 | `HOST_STATUS_RETRY_SECONDS` | `30` | 上报失败后的初始重试间隔（秒，指数退避至 `HOST_STATUS_INTERVAL`） |
@@ -154,7 +167,7 @@ make build        # scalebox.net/platform/node-agent:latest
 make singularity  # ~/singularity/scalebox/node-agent.sif
 ```
 
-`make build` 会传递 `NODE_AGENT_VERSION`（默认 `git describe`）、`QSYNC_VERSION`（默认 `v0.9.0`）和 `QSYNC_BASE_URL`（默认 GitHub release 地址）构建参数；qsync 下载阶段需要访问该地址，构建时校验 `SHA256SUMS`。可用 `QSYNC_BASE_URL` 指向内网镜像。主机状态上报依赖 agent 镜像内更新后的 `scalebox` CLI（`host report-status`），需先重建 CLI 与 agent 镜像。
+`make build` 会传递 `NODE_AGENT_VERSION`（默认 `git describe`）构建参数，可用 `APT_MIRROR`（默认 `deb.debian.org`）指定 apt 镜像（如内网镜像）。节点服务二进制（qsync 等）不再打入镜像，需单独部署到宿主机共享服务根目录；主机状态上报依赖 agent 镜像内更新后的 `scalebox` CLI（`host report-status`），需先重建 CLI 与 agent 镜像。
 
 ## 测试
 

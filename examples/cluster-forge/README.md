@@ -11,7 +11,7 @@
 ## 一、组成
 
 - `main-router`（镜像 `scalebox.net/platform/forge-router:latest`）：本应用的主路由，处理 `allocate` / `renew` / `release` / `slot-on` / `slot-off` 任务；
-- `node-agent`（镜像 `scalebox.net/platform/node-agent:latest`，源码在 [dockerfiles/node-agent](../../dockerfiles/node-agent/)）：部署到每个动态计算节点，负责注册 host/slot、接收节点级任务，并在节点上拉起节点级服务：`sshd0`（宿主机 scalebox 专用 sshd，端口 50022）与 `data-server`（qsync 常驻 server，控制 socket `/tmp/scalebox/qsync.sock`）。镜像内置 qsync 静态二进制（默认 `v0.9.0`）；当前 `app.yaml` 显式设置 `ENABLE_DATA_SERVER=yes`，data-server 随 node-agent 常驻运行（不使用 qsync server 时可设为 `no`）。
+- `node-agent`（镜像 `scalebox.net/platform/node-agent:latest`，源码在 [dockerfiles/node-agent](../../dockerfiles/node-agent/)）：部署到每个动态计算节点，负责注册 host/slot、接收节点级任务，并在节点上拉起节点级服务：`sshd0`（宿主机 scalebox 专用 sshd，端口 50022）与 `data-server`（宿主机侧 qsync 常驻 server 插件，控制 socket `/tmp/scalebox/qsync.sock`，由共享目录 `$HOME/scalebox/node-services/service-manager.sh` 管理）。镜像不再内置 qsync；宿主机共享目录需部署 `service-manager.sh`、`plugins/qsync/{plugin.conf,qsync}`。当前 `app.yaml` 显式设置 `ENABLE_DATA_SERVER=yes`，data-server 随 node-agent 常驻运行（不使用时可设为 `no`）。
 
 `app.yaml` 中声明 `is_cluster_admin: yes` 与 `main_router: main-router`；创建应用时控制面会把目标集群置为 `OFF` 并记录 `t_cluster.admin_app`。之后 go-scalebox 的 `scalebox cluster allocate`、`scalebox cluster renew`、`scalebox host renew`、`scalebox cluster release` 会通过 `APP_ID` 将任务投递到本应用的 `main-router`。`cluster release` 由 go-scalebox 先把目标动态 host 置为 `OFF`（group/all 同时把 allocation 标记为 `released` 并记录 `release_task_id`）：group/all 再提交 `action=release` 任务由 `main-router` 取消对应的 Slurm 作业（组作业名及组内主机名对应的续期替换作业）；host 级不发任务、不 `scancel`，由 host OFF 让 node-agent 心跳后自行退出。任务提交失败不阻断 host 置 OFF。
 
@@ -24,10 +24,10 @@
 ```sh
 cd examples/cluster-forge
 make build                                      # 构建 forge-router 镜像
-make -C ../../dockerfiles/node-agent build      # 构建 node-agent 镜像（含 qsync v0.9.0）
+make -C ../../dockerfiles/node-agent build      # 构建 node-agent 镜像
 ```
 
-`dockerfiles/node-agent` 构建时会从 qsync release 下载并校验 qsync 静态二进制（默认 `QSYNC_VERSION=v0.9.0`，可用 `QSYNC_BASE_URL` 覆盖地址），并注入 `NODE_AGENT_VERSION`（默认 `git describe`）。
+`dockerfiles/node-agent` 构建时注入 `NODE_AGENT_VERSION`（默认 `git describe`）；镜像不再包含 qsync，节点服务二进制与插件配置改为部署到宿主机共享目录（见下节）。
 
 ### 2. 同步镜像到 p419
 
@@ -40,7 +40,27 @@ docker save scalebox.net/platform/node-agent:latest | ssh p419 'docker load'
 
 也可以在 `examples/cluster-forge/main-router` 下执行 `make dist`（使用 `zstdmt | pv | ssh p419 'zstd -d | docker load'`，需要本地安装 `zstd`、`pv`）。
 
-### 3. 在 p419 构建并部署 node-agent SIF
+### 3. 部署宿主机侧服务与 node-agent SIF
+
+计算节点宿主机用户共享目录（p419 为 `/public/home/cstu0030`，所有计算节点与 p419-n0 共用）：
+
+```sh
+# 共享服务根目录：默认 $HOME/scalebox/node-services
+ssh p419-n0 'mkdir -p ~/scalebox/node-services/plugins/qsync ~/bin'
+scp dockerfiles/node-agent/host-services/service-manager.sh \
+  p419-n0:scalebox/node-services/
+scp dockerfiles/node-agent/host-services/plugins/qsync/plugin.conf \
+  p419-n0:scalebox/node-services/plugins/qsync/
+# 静态 musl qsync 二进制：可从旧 node-agent 镜像 /usr/local/bin/qsync 提取或 qsync release
+scp /path/to/qsync p419-n0:scalebox/node-services/plugins/qsync/qsync
+ssh p419-n0 'chmod 0755 ~/scalebox/node-services/service-manager.sh ~/scalebox/node-services/plugins/qsync/qsync && chmod 0644 ~/scalebox/node-services/plugins/qsync/plugin.conf'
+
+# 更新宿主机 sshd0 脚本（支持 start/stop/status 与 $HOME 路径；旧版需替换）
+scp dockerfiles/node-agent/sshd/start-sshd.sh p419-n0:bin/start-sshd.sh
+ssh p419-n0 'chmod 0755 ~/bin/start-sshd.sh'
+```
+
+确认宿主机 `~/.ssh/sshd/sshd_config` 的 `HostKey`/`PidFile` 已指向部署用户 `$HOME` 路径（p419 当前为 `/public/home/cstu0030/.ssh/...`）；`HOST_SERVICE_ROOT` 留空即使用默认路径，无需修改 `app.yaml`。
 
 p419 仓库中没有 `dockerfiles/node-agent`，SIF 直接在 p419 上基于已导入的 Docker 镜像构建：
 
@@ -124,6 +144,8 @@ scalebox run --env-file=p419.env --app-file=app.yaml < /dev/null
 
 `main-router` 模块环境变量由 `app.yaml` 透传上述变量；`node-agent` 通过 `MAX_SLEEP_COUNT=2880`（10 天，300s 轮询）保持节点常驻。
 
+Slurm 作业日志由 main-router 提交时自动写入 Slurm 登录节点提交用户的 `${HOME}/scalebox/logs/slurm-%j.out`（stdout/stderr 合并，自动 `mkdir -p`；`$HOME` 在远端 shell 展开，随提交用户变化，不写死集群路径；p419 `cstu0030` 即 `/public/home/cstu0030/scalebox/logs/slurm-<jobid>.out`）。节点容器内仍 tee 到节点本地 `/tmp/scalebox/stdout-node-agent` 与 `/tmp/scalebox/stderr-node-agent`。
+
 `node-agent` 模块还设置了 `DIRECT_WRITE_IN_AGENT=true`：`setup.sh` 在任务执行前运行，必须让其中的 `scalebox task add` 直接写入 controld（`SINK_MODULE` 自动为 `main-router`），否则任务只会落到本地 `sink-tasks.txt`，要等节点执行首个任务后才转发。该变量必须为 `true` 或 `1`，`yes` 不会被 `strconv.ParseBool` 接受。
 
 node-agent 的节点级服务由镜像默认配置启用（一般无需修改 `app.yaml`）：
@@ -131,9 +153,9 @@ node-agent 的节点级服务由镜像默认配置启用（一般无需修改 `a
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `ENABLE_SSHD0` | `yes` | 通过宿主机 `~/bin/start-sshd.sh` 拉起 `sshd0`（50022） |
-| `ENABLE_DATA_SERVER` | `yes`（当前 `app.yaml` 显式启用） | 启动 `data-server`（`qsync server --control-socket /tmp/scalebox/qsync.sock`） |
-| `DATA_SERVER_SOCKET` | `/tmp/scalebox/qsync.sock` | 控制 socket；必须位于容器与宿主机共享目录（Singularity 默认共享 `/tmp`）且同 UID 可访问 |
-| `DATA_SERVER_TRANSPORT` / `DATA_SERVER_PORT_RANGE` | `tcp` / 空 | 透传 `qsync server --transport` / `--port-range` |
+| `SSHD0_HOST` / `SSHD0_PORT` | `127.0.0.1` / `50022` | `ssh0.sh` 连接宿主机 sshd0 的地址与端口（状态上报探测使用 127.0.0.1 与 `SSHD0_PORT`） |
+| `ENABLE_DATA_SERVER` | `yes`（当前 `app.yaml` 显式启用） | 通过 sshd0 调用宿主机 `service-manager.sh up data-server` 启动 qsync 插件 |
+| `HOST_SERVICE_ROOT` | 空 | 宿主机共享服务根目录；为空由远端 `$HOME/scalebox/node-services` 解析，显式设置须为绝对路径 |
 | `ENABLE_HOST_STATUS_REPORT` | `yes` | 后台循环上报主机服务快照（ControlService.ReportHostStatus） |
 | `HOST_STATUS_INTERVAL` / `HOST_STATUS_RETRY_SECONDS` | `300` / `30` | 上报间隔与失败退避初始值（秒） |
 | `ENABLE_HOST_METRICS` | `yes` | 上报时自动采集白名单指标（CPU/内存/指定挂载点磁盘） |
@@ -143,7 +165,7 @@ node-agent 的节点级服务由镜像默认配置启用（一般无需修改 `a
 
 状态上报按 `cluster + 物理主机名` 定位 host：controld 依次匹配 `t_host.hostname`、短 hostname、`parameters.slurm_hostname`、`ip_addr`（仅 ON/DRAINING/PENDING）。快照以嵌套 `jsonb_set` 仅合并写入 `t_host.parameters.services/services_updated_at` 与 `parameters.metrics/metrics_updated_at`，不覆盖其他参数键。`scalebox host collect-metrics <hostname>`（或 WebUI HostDetail 的 `Request metrics` 按钮）通过 `InfraService.RequestHostMetrics` 向该 host 的 node-agent 提交 `action=collect-metrics` 任务，立即触发一次采集上报；任务由 node-agent 异步轮询执行（默认 `poll_interval_seconds=300`）。上报/按需采集依赖 agent 镜像内新版 `scalebox` CLI，部署前需重建 CLI/agent 镜像。
 
-qsync 发送端通过 SSHD0 复用 data-server 时设置 `server_socket=/tmp/scalebox/qsync.sock`、`remote_bin=/tmp/scalebox/qsync`（entrypoint 会把镜像内 qsync 复制到共享路径 `/tmp/scalebox/qsync`，宿主机 SSHD0 用户可直接执行）。
+qsync 发送端通过 SSHD0 复用 data-server 时设置 `server_socket=/tmp/scalebox/qsync.sock`、`remote_bin=/tmp/scalebox/qsync`；manager 启动 qsync 插件时会建立兼容软链 `/tmp/scalebox/qsync -> <HOST_SERVICE_ROOT>/plugins/qsync/qsync`，既有配置无需修改。socket、日志与 PID 位于宿主机 `/tmp/scalebox`（日志 `/tmp/scalebox/data-server.log`，PID `/tmp/scalebox/run/qsync.pid`），具体启动参数由 `plugins/qsync/plugin.conf` 管理。
 
 ## 六、测试与验证
 
@@ -186,10 +208,11 @@ docker run --rm --entrypoint bash scalebox.net/platform/forge-router:latest \
 5. 检查点：
    - `allocate` 任务 `status_code=0`，stdout 中有 `allocate group=t02 nodes=2 job_id=...`；
    - Slurm 队列中存在以组名为 job-name 的作业：`squeue -u cstu0030 -p cstdemo -o "%i %j %T %N"`；
+   - Slurm 作业日志位于登录节点提交用户 `${HOME}/scalebox/logs/slurm-<jobid>.out`（p419 为 `/public/home/cstu0030/scalebox/logs/slurm-<jobid>.out`），包含 node-agent 启动与 srun 输出；
    - 每个节点产生一条 `slot-on` 任务且 `status_code=0`；
    - `t_host.parameters` 包含 `slurm_hostname`（各节点不同）、`slurm_job_id`、`slurm_job_name`、`slurm_end_time`、`max_sleep_count`、`num_of_dcu`、`partition`、`account`、`time_limit`，以及 `extra_headers` 展开的 `/tmp`、`/dev/shm`、`/var/crash`、`/var/log`；
    - `t_slot.host` 为正式 hostname（`t02-00.p419` 形式），`t_host.node_slot` 与 slot id 对应；
-   - 节点级服务已运行：在计算节点宿主机上可见 `/tmp/scalebox/qsync.sock`（权限 0600）与 `/tmp/scalebox/qsync`，`/tmp/scalebox/qsync --version` 输出 `qsync 0.9.0`；`/tmp/scalebox/stdout-node-agent` 中有 `data-server started: pid=... socket=/tmp/scalebox/qsync.sock` 与 `sshd0 started!`；`ENABLE_DATA_SERVER=no` 时无 data-server 与 qsync.sock；
+   - 节点级服务已运行：在计算节点宿主机上可见 `/tmp/scalebox/qsync.sock`（权限 0600）、`/tmp/scalebox/data-server.log`（含 `persistent qsync server ready`）与兼容软链 `/tmp/scalebox/qsync`（指向共享插件二进制），`/tmp/scalebox/qsync --version` 输出 `qsync 0.9.0`；`qsync server` 进程属主为节点用户（如 `cstu0030`）；`/tmp/scalebox/stdout-node-agent` 中有 `qsync started: pid=... log=/tmp/scalebox/data-server.log`、`data-server start requested via host service manager` 与 `sshd0 started!`；`ENABLE_DATA_SERVER=no` 时无 data-server 进程与 qsync.sock，stdout 有 `data-server disabled`；
    - 状态上报已落库：等待首轮上报（host 尚未注册时按 30s 退避重试）后，
      `SELECT hostname, parameters->'services' AS services, parameters->>'services_updated_at' AS updated_at FROM t_host WHERE group_id='t02';`
      返回包含 `sshd0`、`data-server` 的 JSON 数组与时间戳，且原有 `slurm_hostname`/`partition` 等键未丢失；
@@ -228,7 +251,7 @@ p419 P1-5 验证（2026-12-26）：新建 `u00`/`u01`（2×2 节点）、`u02`�
 - **`extra_headers` 传参**：必须使用 `scalebox task add --headers=<JSON>`，不能用多个 `--header`。
 - **容器内主机名**：Slurm `srun` 下容器 `$HOSTNAME` 可能沿用批处理节点名，`setup.sh` 通过 `ssh localhost hostname` 获取真实节点名，失败时回退 `hostname`。
 - **Slurm 作业信息获取**：`setup.sh` 在计算节点上通过 `ssh localhost scontrol show job "$SLURM_JOB_ID"` 读取 `EndTime` 与 `TresPerNode`；若无法获取 DCU 数则回退 `rocm-smi`。p419 上 `TresPerNode=gres:dcu:4` 表示每节点 4 张 DCU。
-- **`SLURM_SBATCH_OPTIONS`**：按原样追加到 `sbatch` 命令，由运维人员保证内容可信；p419 需要 `--gres=dcu:4`、`--mem=105G` 等资源选项。
+- **`SLURM_SBATCH_OPTIONS`**：按原样追加到 `sbatch` 命令，由运维人员保证内容可信；p419 需要 `--gres=dcu:4`、`--mem=105G` 等资源选项。作业日志路径由代码统一追加为登录节点 `${HOME}/scalebox/logs/slurm-%j.out`，无需在 `SLURM_SBATCH_OPTIONS` 中配置。
 - **`cpu_only` / `min_tmp_gb` / `min_tmpfs_gb`**：当前会随请求传递并记录在 allocation 元数据中（`cpu_only` 为 bool），Slurm 后端本身不消费这些字段，资源限制由 `SLURM_SBATCH_OPTIONS` 控制。
 
 ## 八、目录

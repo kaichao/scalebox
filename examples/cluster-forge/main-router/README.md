@@ -107,6 +107,10 @@ release host=t02-01.p419 status=node-agent-exit: host is OFF; node-agent exits v
 
 `app.yaml` 中 `main-router` 的 `environments` 透传上述配置；未配置的环境变量会回退到模块默认值。
 
+### Slurm 作业日志路径
+
+`Submit` 在 Slurm 登录节点用远端 shell 展开提交用户的 `$HOME`，自动创建 `$HOME/scalebox/logs`，并在 `sbatch` 参数末尾追加 `--output="$log_dir/slurm-%j.out"` 与 `--error="$log_dir/slurm-%j.out"`（`log_dir="$HOME/scalebox/logs"`）；日志路径随 `SLURM_USER` 的主目录变化，不写死集群路径。例如 p419 的 `cstu0030` 作业日志位于 `/public/home/cstu0030/scalebox/logs/slurm-<jobid>.out`。`SLURM_SBATCH_OPTIONS` 仍按原样追加在其之前。
+
 ## 四、数据库交互
 
 - `t_cluster`：读取 `backend`（含 bool `cpu_only`、`min_tmp_gb`/`min_tmpfs_gb`）；

@@ -1,7 +1,7 @@
 # node-agent 宿主机侧服务改造方案
 
 - 日期：2027-01-02
-- 状态：详细方案，待确认后实施
+- 状态：第一阶段已实现、部署 p419 并通过 cstdemo 四场景实测（记录见第 12 节）
 - 相关：`HOST_SIDE_SERVICES.md`（背景与讨论）、`DRAIN_FIX.md`（当前超时清理机制与实测）
 
 ## 1. 目标与范围
@@ -302,9 +302,7 @@ exec ssh -p "$port" \
 ## 8. 清理、异常兜底与限制
 
 - 优雅路径（Slurm SIGTERM/正常退出/slot 释放）：entrypoint 按第 5.2 节顺序停止 host services → sshd0 → 临时文件，实测无残留；
-- 异常硬杀（容器被 SIGKILL/节点异常）：宿主机插件可能残留。第一阶段依赖：
-  - 实测宿主机经 sshd0 启动的进程是否被 `pam_slurm_adopt` 纳入 Slurm job cgroup（p419 已知启用 pam_slurm_adopt），若是则作业结束由 cgroup 清理；
-  - 若实测不纳入，则第二阶段增加轻量 host-side watchdog（例如 `service-manager.sh up` 记录 `SLURM_JOB_ID`，后台守护检查 `scontrol show job` 失效后自动 down；或由批次脚本 trap 清理）；不在第一阶段提前实现，避免过度设计；
+- 异常硬杀（容器被 SIGKILL/节点异常）：宿主机插件可能残留。p419 实测（2027-01-02）：宿主机经 sshd0/宿主 ssh 启动的进程被 `pam_slurm_adopt` 纳入 Slurm job 的 `step_extern` cgroup，任务超时/`scancel` 时与 step0 一起被 Slurm 终止回收；但 control channel（sshd0/宿主 ssh）同时失效，entrypoint 的 SSH down/stop 会失败，因此 Singularity 下增加本地 manager/start-sshd 清理兜底（见 12.4），Docker 隔离环境不能本地清理，残留 runtime 文件由下次 manager start 的 stale 清理自愈；若需即时清理，第二阶段再评估轻量 host-side wrapper/watchdog；
 - stale PID 文件/PID 复用：manager 校验 `/proc/<pid>/cmdline` 与插件二进制 basename 后再启动/停止；
 - stale sshd0（start 返回 10）：保持现有“不拥有、不停止”语义并在日志告警；运维可手动 `start-sshd.sh stop`；
 - 插件启动失败：记录日志并保持 host-status 报 stopped；不阻断 goagent 运行（与原 data-server 失败语义一致）。
@@ -363,3 +361,58 @@ exec ssh -p "$port" \
 7. **sshd0 脚本细节**：p419 `sshd_config` 已有 `PidFile /public/home/cstu0030/.ssh/sshd.pid`；stop 时校验 `/proc/$pid/cmdline`；远程 SSH 命令用远端 `$HOME` 展开（避免容器 HOME 差异）；stop 失败在 Singularity 下可兜底直杀 PID，Docker 下告警。
 8. **清理子进程信号继承**：cleanup 期间 `trap '' TERM INT` 会传递 ignored SIGTERM，所有外部命令使用 `timeout --kill-after`；收紧清理预算到约 22s。
 9. **测试补充**：增加 manager 启动过程中被中断、up 超时后 cleanup 兜底 down、stale pidfile、ready offset 等 mock 用例。
+
+## 12. 实施与验证记录（2027-01-02）
+
+### 12.1 实现内容
+
+- 新增 `host-services/service-manager.sh`、`host-services/plugins/qsync/plugin.conf`、`code/ssh0.sh`、`code/host-service-ctl.sh`；
+- 改造 `sshd/start-sshd.sh`（start/stop/status、`$HOME` 路径、PID 文件、cmdline 校验、端口就绪等待）、`entrypoint.sh`（宿主机插件 up/down、启动命令后台+wait、清理顺序与有界超时）、`code/report-host-status.sh`（通过 manager status 获取插件状态与版本，失败回退 data-server stopped）；
+- `Dockerfile` 移除 qsync-fetch/内置 qsync、移除 `DATA_SERVER_*`，新增 `SSHD0_HOST`/`HOST_SERVICE_ROOT`，并支持 `APT_MIRROR` 构建参数（默认 `deb.debian.org`，本地/内网可用镜像覆盖）；`Makefile` 同步移除 QSYNC 参数；
+- 更新 `dockerfiles/node-agent/README.md`、`examples/cluster-forge/README.md`（部署共享服务根目录、更新宿主机 `start-sshd.sh`、env 表与验收点）。
+
+### 12.2 本地 / mock 验证
+
+- `bash -n` 全部脚本、`git diff --check` 通过。
+- Debian 12 容器（bash 5.2）service-manager mock 测试 58 PASS/0 FAIL：start/status/幂等 stop、锁 FD 不泄漏、ready 日志 offset 忽略历史日志、忽略 TERM 插件超时 KILL、start 被 TERM 中断返回 143 且清理子进程/PID、stale PID 不误杀、up/down 按 ORDER、disabled 过滤、qsync `plugin.conf` 别名 `data-server`/兼容软链/stale socket 清理/版本字段去 `|`、缺失二进制失败。
+- 使用旧 node-agent 镜像提取的静态 qsync v0.9.0 在容器内跑真实 `plugin.conf`：start 0.14s、status `data-server|running|qsync 0.9.0`，socket 0600，日志含 ready，软链指向共享插件；stop 0.024s，socket/PID 清理。
+- `start-sshd.sh` mock sshd 测试 28 PASS/0 FAIL（start/status/reuse rc=10/stop/幂等/stale PID/显式 PIDFILE/立即失败/端口 5s 超时清理）。
+- entrypoint + report 集成 mock（Docker + fake ssh/goagent/scalebox + 真 manager/mock qsync）功能断言全部通过（45 项；测试容器缺 `JSON::PP` 导致 1 项测试脚本自身误报，JSON 字段断言均已通过）：正常退出码 7 保留、SIGTERM 返回 143 且 manager down 在 sshd0 stop 前、up 失败仍 down、启动阶段中断 205ms 且不停止非 owned sshd0、reused rc=10 不停止、report services 含 sshd0/data-server running 与版本、manager status 失败回退 data-server stopped。
+- p419-n0 真机 bash 4.2.46 兼容性测试：start/status/idempotent/stop、ready offset、ignore-TERM 超时 KILL、start 中断 143、up/down 顺序、start-sshd 等均通过（32 PASS；2 项为测试脚本环境问题：空 args 测试的 ready=cmd 瞬时竞态、共享 home 文件系统上 `flock -w` 超时不生效；实际 manager 锁位于节点本地 `/tmp`）。
+
+### 12.3 p419 部署
+
+- 共享根 `/public/home/cstu0030/scalebox/node-services`：`service-manager.sh`（0755）、`plugins/qsync/plugin.conf`（0644）、`plugins/qsync/qsync`（0755，静态 musl v0.9.0，从旧 node-agent 镜像提取）。
+- 宿主机 `/public/home/cstu0030/bin/start-sshd.sh` 替换为新版（原为 2025 旧版 205B）；`~/.ssh/sshd/sshd_config` 中 Port/HostKey/PidFile 已是 cstu0030 路径，`sshd -T` 验证正常。
+- 新 node-agent 镜像 `1f69bc8aa1c8`（版本 `for-icn-146-g35cde22-dirty`，无 qsync）已导入 p419；SIF `/public/home/cstu0030/singularity/scalebox/node-agent.sif` 更新（63MB），旧 SIF 备份为 `node-agent.sif.bak-20270102-pre-host-services`。
+- cluster-forge app 1000 / module 9996 command 与 yaml_text 保持 `ENABLE_DATA_SERVER=yes`，无需新增 app env（`HOST_SERVICE_ROOT` 留空使用远端 `$HOME`）；p419 的 `examples/cluster-forge/README.md` 已同步。
+
+### 12.4 p419 首轮实测发现与修复（Slurm 清理时序）
+
+首轮 p419 实测（利用旧 SIF）启动阶段全部通过，但任务超时/`scancel`/release 清理阶段暴露了时序问题：
+
+- 宿主机 `sshd0` 与 qsync 插件由容器经宿主机 ssh 启动，`pam_slurm_adopt` 将其纳入 Slurm job 的 `step_extern` cgroup；entrypoint/goagent 在 `step_0`。
+- Slurm 任务超时或被 `scancel` 时，extern step 的进程与 step0 几乎同时收到终止信号：`sshd0`/qsync 进程先退出，导致 entrypoint cleanup 中 `host-service-ctl.sh down`（经 sshd0 50022）和 `ssh ... start-sshd.sh stop`（经宿主机 ssh 22）均返回 `rc=255`；进程已被 Slurm 回收无残留、节点不 DRAIN，但 `/tmp/scalebox/qsync.sock`、`run/qsync.pid(.ready-offset)` 与 sshd0 PID 文件残留。
+- 修复：
+  1. `host-service-ctl.sh` 新增 `HOST_SERVICE_LOCAL=1` 本地模式，直接执行 `$HOST_SERVICE_ROOT`/`$HOME/scalebox/node-services` 下的 `service-manager.sh`（仅限与宿主机共享 `/tmp`、`$HOME`、PID namespace 的 Singularity 场景）；
+  2. `entrypoint.sh` 的 `stop_host_services` 在 SSH down 失败且检测到 Singularity 时以 `HOST_SERVICE_LOCAL=1` 重试本地 manager down；`stop_sshd0` 在远程 stop 失败且为 Singularity 时先执行本地 `$HOME/bin/start-sshd.sh stop`（清理 PID 文件/停止残留进程），再兜底按 PID kill；
+  3. Docker 第二阶段（容器隔离 `/tmp` 与 PID namespace）不能使用本地模式：宿主机进程已被 Slurm extern cgroup 回收，残留运行文件由下次 manager `start` 的 stale PID/socket 清理逻辑自愈；如需立即清理，第二阶段再评估轻量 host-side wrapper/watchdog。
+- 本地 mock 补充场景 G 验证：模拟 SSH down/stop 失败 + Singularity 环境时，本地 manager down 成功停止 qsync 并清理 socket/PID，本地 start-sshd stop 被调用。
+- 测试脚本问题（非产品代码）：首轮 `set_data_server_mode` 使用 `docker exec` 未加 `-i`，heredoc SQL 未执行，导致 TEST2 实际仍为 `ENABLE_DATA_SERVER=yes`；已修正并改用新组前缀重跑全量矩阵。
+
+### 12.5 p419 复测结果（修复后 SIF，2027-01-02）
+
+- **TEST1 yes timeout**（m00，job 24130240，h04r2n15，time_limit 3min）：
+  - 启动：services `sshd0=running(OpenSSH_7.4p1...)`, `data-server=running(qsync 0.9.0)`；host `m00-00.p419` ON、slot 125324 ON；宿主机 qsync 进程指向共享插件 `plugins/qsync/qsync server --control-socket /tmp/scalebox/qsync.sock --transport tcp`，socket 0600、`/tmp/scalebox/qsync` 软链正确、日志新增 ready 行（历史 ready 行被 offset 忽略）；stdout 含 `qsync started`、`data-server start requested via host service manager`、`reported host m00-00.p419 (ID: 873)`。
+  - 超时：job `TIMEOUT 0:0`、batch `CANCELLED 0:15`、extern `TIMEOUT 0:0`、step0 singularity `TIMEOUT 0:0`（无 0:9）；node h04r2n15 `IDLE`，无新增 DRAIN；cleanup 日志：`cleanup: host service down failed or timed out (rc=255)` → `cleanup: retrying host service down locally (singularity)`，无本地失败；`cleanup: sshd0 stop failed (rc=255)` 后本地 stop 成功。
+  - 清理后检查：无 entrypoint/goagent/report/sshd0/qsync 进程，`/tmp/scalebox/qsync.sock` 不存在，`run/` 仅剩空 lock，无 `*.pid`/`*.ready-offset`，无 `/public/home/cstu0030/.ssh/sshd.pid`，50022 端口关闭；host 仍 ON（等 slot-off），release m00 后 host OFF/allocation released，slot 125324 OFF。
+- **TEST2 no timeout**（n00，job 24130263，time_limit 2min）：
+  - DB `t_module` command 与 `t_app.yaml_text` 临时切为 `ENABLE_DATA_SERVER=no`；srun 命令为 `--env ENABLE_DATA_SERVER=no`，stdout 含 `data-server disabled`；services `sshd0=running(OpenSSH_7.4p1...)`, `data-server=stopped(qsync 0.9.0)`；进程无 qsync，`/tmp/scalebox/qsync.sock` 不存在；host `n00-00.p419` ON、slot 125325 ON。
+  - 超时：job `TIMEOUT 0:0`（2:12）、batch `CANCELLED 0:15`、extern `COMPLETED 0:0`、step0 singularity `TIMEOUT 0:0`（无 0:9）；node `IDLE` 无 DRAIN；cleanup 仅 `cleanup: sshd0 stop failed (rc=255)` 后本地 stop 兜底成功；清理后无进程、无 socket/PID/ready-offset/sshd.pid，50022 关闭；release n00 后 host OFF/allocation released，DB 恢复 `ENABLE_DATA_SERVER=yes`。
+- **TEST3 release while running**（o00，job 24130284，time_limit 5min）：
+  - 启动与 services 同 TEST1（qsync plugin running）；`release o00` 后 allocation 12:37:04 released，Slurm job `CANCELLED by 2042`（batch CANCELLED 0:15 12:37:11，extern COMPLETED 0:0 12:37:13，step0 singularity FAILED 15:0 12:37:14），node `IDLE` 无 DRAIN。
+  - cleanup 日志与 TEST1 相同（SSH down/stop rc=255 → Singularity 本地 fallback 成功）；清理后无进程、无 socket、无 `*.pid`/`*.ready-offset`、无 sshd.pid，50022 关闭；host `o00-00.p419` OFF、slot 125326 READY。
+- **TEST4 plugin start failure**（p00，job 24130301，time_limit 5min，临时移走共享 `plugins/qsync/qsync`）：
+  - entrypoint up 失败仅记录 `data-server start failed (rc=1)`（非致命），host `p00-00.p419` 仍 ON/slot 125327 ON；services `sshd0=running(OpenSSH_7.4p1...)`, `data-server=stopped()`（无版本）；无 qsync 进程、无 socket；goagent/report 正常。
+  - release p00 后 job `CANCELLED by 2042`（batch CANCELLED 0:15 12:38:31，extern COMPLETED 0:0 12:38:33，step0 singularity FAILED 15:0 12:38:35），node `IDLE`；cleanup 同样本地 fallback 成功，无进程/socket/PID/sshd.pid，50022 关闭；测试后 qsync 二进制已恢复（`qsync 0.9.0`），DB 最终 `ENABLE_DATA_SERVER=yes`。
+- 复测收尾核验：m00/n00/o00/p00 均 `released`、host 均 OFF；cstdemo 无遗留作业，h04r2n15 `idle none`（`sinfo -R` 无新增 DRAIN）；p419 `~/scalebox/examples/cluster-forge/README.md` 已同步。

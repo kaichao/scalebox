@@ -1,14 +1,12 @@
 IMAGE_NAME:=scalebox.net/platform/node-agent:latest
 NODE_AGENT_VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-QSYNC_VERSION ?= v0.9.0
-QSYNC_BASE_URL ?= https://github.com/kaichao/qsync/releases/download
+APT_MIRROR ?= deb.debian.org
 
 build:
 	DOCKER_BUILDKIT=1 \
 	docker build --network=host \
 		--build-arg NODE_AGENT_VERSION=$(NODE_AGENT_VERSION) \
-		--build-arg QSYNC_VERSION=$(QSYNC_VERSION) \
-		--build-arg QSYNC_BASE_URL=$(QSYNC_BASE_URL) \
+		--build-arg APT_MIRROR=$(APT_MIRROR) \
 		-f Dockerfile -t $(IMAGE_NAME) ../..
 
 dist-bio: build
